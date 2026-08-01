@@ -1,0 +1,59 @@
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
+import { withAuth, type NextRequestWithAuth } from "next-auth/middleware";
+import { getToken } from "next-auth/jwt";
+
+/**
+ * Route-level gate. Runs on the edge and only reads the JWT — the API routes
+ * re-check the role against the database, so this is convenience plus defence
+ * in depth, never the only check.
+ *
+ * Pages redirect to /login when the user isn't allowed; API routes must answer
+ * with JSON instead, otherwise `fetch()` in the browser follows a 307 to an
+ * HTML sign-in page and the caller sees a parse error instead of "403".
+ */
+const pageMiddleware = withAuth({
+  pages: { signIn: "/login" },
+  callbacks: {
+    authorized({ token, req }) {
+      const path = req.nextUrl.pathname;
+      if (!token?.id) return false;
+      if (path.startsWith("/admin")) return token.role === "admin";
+      if (path.startsWith("/timesheet")) return token.role === "staff" || token.role === "admin";
+      return true;
+    },
+  },
+});
+
+async function apiMiddleware(request: NextRequest) {
+  const token = await getToken({ req: request });
+  const path = request.nextUrl.pathname;
+
+  if (!token?.id) {
+    return NextResponse.json({ error: "You must be signed in." }, { status: 401 });
+  }
+  if (path.startsWith("/api/admin") && token.role !== "admin") {
+    return NextResponse.json({ error: "You do not have permission to do that." }, { status: 403 });
+  }
+  if (path.startsWith("/api/timesheets") && token.role !== "staff" && token.role !== "admin") {
+    return NextResponse.json({ error: "You do not have permission to do that." }, { status: 403 });
+  }
+  return NextResponse.next();
+}
+
+export default function middleware(request: NextRequest, event: NextFetchEvent) {
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    return apiMiddleware(request);
+  }
+  return pageMiddleware(request as NextRequestWithAuth, event);
+}
+
+export const config = {
+  matcher: [
+    "/dashboard/:path*",
+    "/my-classes/:path*",
+    "/timesheet/:path*",
+    "/admin/:path*",
+    "/api/admin/:path*",
+    "/api/timesheets/:path*",
+  ],
+};

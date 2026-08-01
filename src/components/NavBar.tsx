@@ -1,0 +1,101 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { signOut, useSession } from "next-auth/react";
+import { useState } from "react";
+
+type NavLink = { href: string; label: string; roles?: Array<"member" | "staff" | "admin"> };
+
+const LINKS: NavLink[] = [
+  { href: "/schedule", label: "Schedule" },
+  { href: "/my-classes", label: "My classes" },
+  { href: "/dashboard", label: "Dashboard" },
+  { href: "/timesheet", label: "Timesheet", roles: ["staff", "admin"] },
+  { href: "/admin", label: "Admin", roles: ["admin"] },
+];
+
+export function NavBar() {
+  const { data: session, status } = useSession();
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+
+  const role = session?.user?.role;
+  const visible = LINKS.filter((link) => {
+    if (!link.roles) return true;
+    return role ? link.roles.includes(role) : false;
+  }).filter((link) => (link.href === "/my-classes" || link.href === "/dashboard" ? Boolean(session?.user) : true));
+
+  return (
+    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
+      <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <Link href="/" className="flex items-center gap-2 font-black tracking-tight">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-sm text-white">DK</span>
+          <span className="hidden text-sm sm:inline">DK FITNESS ARTS</span>
+        </Link>
+
+        <nav className="hidden items-center gap-1 md:flex">
+          {visible.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
+                pathname === link.href || pathname.startsWith(`${link.href}/`)
+                  ? "bg-slate-100 text-ink-900"
+                  : "text-ink-700 hover:bg-slate-50"
+              }`}
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
+
+        <div className="flex items-center gap-2">
+          {status === "loading" ? null : session?.user ? (
+            <>
+              <span className="hidden text-xs text-ink-500 sm:inline">
+                {session.user.name} · {role}
+              </span>
+              <button type="button" className="btn btn-ghost" onClick={() => signOut({ callbackUrl: "/" })}>
+                Sign out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link href="/login" className="btn btn-ghost">
+                Sign in
+              </Link>
+              <Link href="/signup" className="btn btn-primary hidden sm:inline-flex">
+                Join
+              </Link>
+            </>
+          )}
+          <button
+            type="button"
+            aria-label="Toggle navigation"
+            aria-expanded={open}
+            className="btn btn-ghost md:hidden"
+            onClick={() => setOpen((value) => !value)}
+          >
+            ☰
+          </button>
+        </div>
+      </div>
+
+      {open ? (
+        <nav className="border-t border-slate-200 bg-white px-4 py-2 md:hidden">
+          {visible.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              onClick={() => setOpen(false)}
+              className="block rounded-md px-3 py-2 text-sm font-medium text-ink-700 hover:bg-slate-50"
+            >
+              {link.label}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+    </header>
+  );
+}
