@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { handle, jsonError, jsonOk } from "@/lib/api";
 import { runSync } from "@/lib/zenplanner/sync";
+import { runWebsiteSync } from "@/lib/website/sync";
 import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -27,6 +28,8 @@ export const GET = handle(async (request: Request) => {
     return jsonError(401, "Unauthorized.");
   }
 
+  // The public website timetable runs first: it needs no credentials.
+  const website = await runWebsiteSync({ trigger: "cron" });
   const result = await runSync({ trigger: "cron" });
-  return jsonOk(result, result.status === "failed" ? 502 : 200);
+  return jsonOk({ ...result, website }, result.status === "failed" && website.status === "failed" ? 502 : 200);
 });

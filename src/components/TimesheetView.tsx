@@ -2,51 +2,56 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "@/lib/client";
+import { formatClockTime } from "@/lib/time";
+
+export type TimesheetLine = {
+  classId: string;
+  name: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  hours: number;
+  status: "taught" | "upcoming" | "in progress";
+};
 
 export type TimesheetRow = {
   userId: string;
   userName: string;
   userEmail: string;
-  totalHours: number;
-  openShift: boolean;
-  shifts: Array<{
-    clockInId: string;
-    clockIn: string;
-    clockOutId: string | null;
-    clockOut: string | null;
-    hours: number;
-    open: boolean;
-    location: string;
-    edited: boolean;
-  }>;
-  orphanPunches: Array<{ _id: string; type: "in" | "out"; timestamp: string }>;
+  taughtHours: number;
+  scheduledHours: number;
+  lines: TimesheetLine[];
 };
 
 export type TimesheetResponse = {
   period: { start: string; endExclusive: string; label: string };
   payPeriodType: string;
   timezone: string;
-  totalHours: number;
+  taughtHours: number;
+  scheduledHours: number;
   rows: TimesheetRow[];
 };
 
 type Props = {
-  /** Admins get period navigation, per-punch editing and CSV export. */
+  /** Admins see every instructor and get CSV export. */
   admin?: boolean;
 };
 
+const STATUS_STYLE: Record<TimesheetLine["status"], string> = {
+  taught: "bg-emerald-100 text-emerald-800",
+  "in progress": "bg-sky-100 text-sky-800",
+  upcoming: "bg-slate-100 text-ink-700",
+};
+
 /**
- * Shared timesheet table. Staff see only their own rows (the API enforces
- * that); admins additionally get edit/delete controls with a reason field
- * that lands in the punch's audit trail.
+ * Hours per pay period, built from the classes each instructor is signed up
+ * to teach. Classes that have ended count as taught; the rest are scheduled.
  */
 export function TimesheetView({ admin = false }: Props) {
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<TimesheetResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [editing, setEditing] = useState<{ punchId: string; value: string; reason: string } | null>(null);
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,65 +69,38 @@ export function TimesheetView({ admin = false }: Props) {
     void load();
   }, [load]);
 
-  const timeZone = data?.timezone ?? "America/Chicago";
-
-  async function saveEdit() {
-    if (!editing) return;
-    setBusy(true);
-    try {
-      await api(`/api/punches/${editing.punchId}`, {
-        method: "PATCH",
-        json: { timestamp: new Date(editing.value).toISOString(), reason: editing.reason },
-      });
-      setEditing(null);
-      await load();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove(punchId: string) {
-    const reason = window.prompt("Reason for deleting this punch? (recorded in the audit trail)");
-    if (reason === null) return;
-    setBusy(true);
-    try {
-      await api(`/api/punches/${punchId}?reason=${encodeURIComponent(reason)}`, { method: "DELETE" });
-      await load();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <button type="button" className="btn btn-ghost" onClick={() => setOffset((value) => value - 1)}>
-            ← Previous
+          <button type="button" className="btn btn-ghost" aria-label="Previous period" onClick={() => setOffset((value) => value - 1)}>
+            ←
           </button>
           <span className="text-sm font-semibold">{data?.period.label ?? "…"}</span>
-          <button
-            type="button"
-            className="btn btn-ghost"
-            disabled={offset >= 0}
-            onClick={() => setOffset((value) => Math.min(0, value + 1))}
-          >
-            Next →
+          <button type="button" className="btn btn-ghost" aria-label="Next period" onClick={() => setOffset((value) => value + 1)}>
+            →
           </button>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="text-sm text-ink-500">
-            Total <strong className="text-ink-900">{(data?.totalHours ?? 0).toFixed(2)} h</strong>
-          </span>
-          {admin ? (
-            <a className="btn btn-ghost" href={`/api/timesheets/export?offset=${offset}`}>
-              Export CSV
-            </a>
+          {offset !== 0 ? (
+            <button type="button" className="text-xs font-semibold text-brand-600" onClick={() => setOffset(0)}>
+              This period
+            </button>
           ) : null}
+        </div>
+        {admin ? (
+          <a className="btn btn-ghost" href={`/api/timesheets/export?offset=${offset}`}>
+            Export CSV
+          </a>
+        ) : null}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="card p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Taught</p>
+          <p className="text-2xl font-black">{(data?.taughtHours ?? 0).toFixed(2)} h</p>
+        </div>
+        <div className="card p-4">
+          <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Still scheduled</p>
+          <p className="text-2xl font-black">{(data?.scheduledHours ?? 0).toFixed(2)} h</p>
         </div>
       </div>
 
@@ -130,7 +108,9 @@ export function TimesheetView({ admin = false }: Props) {
       {loading ? <p className="text-sm text-ink-500">Loading…</p> : null}
 
       {!loading && (data?.rows.length ?? 0) === 0 ? (
-        <div className="card p-6 text-sm text-ink-500">No punches recorded in this pay period.</div>
+        <div className="card p-6 text-sm text-ink-500">
+          No classes taught in this pay period. Pick some up on the Teach page.
+        </div>
       ) : null}
 
       {data?.rows.map((row) => (
@@ -138,153 +118,43 @@ export function TimesheetView({ admin = false }: Props) {
           <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
             <div>
               <h2 className="font-semibold">{row.userName}</h2>
-              <p className="text-xs text-ink-500">{row.userEmail}</p>
+              {admin ? <p className="text-xs text-ink-500">{row.userEmail}</p> : null}
             </div>
-            <div className="flex items-center gap-2">
-              {row.openShift ? <span className="badge bg-emerald-100 text-emerald-800">on the clock</span> : null}
-              <span className="text-sm font-bold">{row.totalHours.toFixed(2)} h</span>
+            <div className="text-right">
+              <p className="text-sm font-bold">{row.taughtHours.toFixed(2)} h taught</p>
+              {row.scheduledHours > 0 ? (
+                <p className="text-xs text-ink-500">+ {row.scheduledHours.toFixed(2)} h scheduled</p>
+              ) : null}
             </div>
           </header>
-
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Clock in</th>
-                  <th>Clock out</th>
-                  <th>Hours</th>
-                  <th>Location</th>
-                  {admin ? <th>Actions</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {row.shifts.map((shift) => (
-                  <tr key={shift.clockInId}>
-                    <td>
-                      {formatStamp(shift.clockIn, timeZone)}
-                      {shift.edited ? <span className="ml-2 badge bg-amber-100 text-amber-800">edited</span> : null}
-                    </td>
-                    <td>{shift.clockOut ? formatStamp(shift.clockOut, timeZone) : "— still clocked in"}</td>
-                    <td>{shift.hours.toFixed(2)}</td>
-                    <td>{shift.location || "—"}</td>
-                    {admin ? (
-                      <td className="space-x-2">
-                        <button
-                          type="button"
-                          className="text-xs font-semibold text-ink-700 underline"
-                          onClick={() =>
-                            setEditing({ punchId: shift.clockInId, value: toLocalInput(shift.clockIn), reason: "" })
-                          }
-                        >
-                          edit in
-                        </button>
-                        {shift.clockOutId ? (
-                          <button
-                            type="button"
-                            className="text-xs font-semibold text-ink-700 underline"
-                            onClick={() =>
-                              setEditing({
-                                punchId: shift.clockOutId!,
-                                value: toLocalInput(shift.clockOut!),
-                                reason: "",
-                              })
-                            }
-                          >
-                            edit out
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="text-xs font-semibold text-brand-600 underline"
-                          onClick={() => remove(shift.clockInId)}
-                        >
-                          delete
-                        </button>
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-                {row.orphanPunches.map((punch) => (
-                  <tr key={punch._id} className="bg-amber-50">
-                    <td colSpan={admin ? 4 : 4}>
-                      Unmatched <strong>{punch.type}</strong> punch at {formatStamp(punch.timestamp, timeZone)} — needs
-                      an admin correction.
-                    </td>
-                    {admin ? (
-                      <td>
-                        <button
-                          type="button"
-                          className="text-xs font-semibold text-brand-600 underline"
-                          onClick={() => remove(punch._id)}
-                        >
-                          delete
-                        </button>
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ul className="divide-y divide-slate-100">
+            {row.lines.map((line) => (
+              <li key={line.classId} className="flex items-center justify-between gap-3 px-4 py-2.5">
+                <div className="min-w-0">
+                  <p className="truncate font-medium leading-tight">{line.name}</p>
+                  <p className="text-xs text-ink-500">
+                    {formatDay(line.date)} · {formatClockTime(line.startTime)} – {formatClockTime(line.endTime)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className={`badge ${STATUS_STYLE[line.status]}`}>{line.status}</span>
+                  <span className="w-12 text-right text-sm font-semibold">{line.hours.toFixed(2)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
         </section>
       ))}
-
-      {editing ? (
-        <div className="fixed inset-0 z-30 grid place-items-center bg-ink-900/40 p-4">
-          <div className="card w-full max-w-md space-y-4 p-5">
-            <h3 className="font-bold">Edit punch time</h3>
-            <div>
-              <label className="label" htmlFor="edit-time">
-                New time (your device&apos;s timezone)
-              </label>
-              <input
-                id="edit-time"
-                type="datetime-local"
-                className="input"
-                value={editing.value}
-                onChange={(event) => setEditing({ ...editing, value: event.target.value })}
-              />
-            </div>
-            <div>
-              <label className="label" htmlFor="edit-reason">
-                Reason (stored in the audit trail)
-              </label>
-              <input
-                id="edit-reason"
-                className="input"
-                value={editing.reason}
-                onChange={(event) => setEditing({ ...editing, reason: event.target.value })}
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
-                Cancel
-              </button>
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={saveEdit}>
-                {busy ? "Saving…" : "Save"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
     </div>
   );
 }
 
-function formatStamp(iso: string, timeZone: string): string {
+function formatDay(date: string): string {
+  // `date` is a gym-local YYYY-MM-DD; noon UTC keeps the weekday right everywhere.
   return new Intl.DateTimeFormat("en-US", {
-    timeZone,
+    timeZone: "UTC",
     weekday: "short",
     month: "short",
     day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(new Date(iso));
-}
-
-/** `datetime-local` needs a local-clock string, not an ISO instant. */
-function toLocalInput(iso: string): string {
-  const date = new Date(iso);
-  const offset = date.getTimezoneOffset() * 60_000;
-  return new Date(date.getTime() - offset).toISOString().slice(0, 16);
+  }).format(new Date(`${date}T12:00:00Z`));
 }

@@ -28,9 +28,11 @@ Built with Next.js 15 (App Router) + TypeScript + Tailwind, NextAuth (credential
 
 **Roles.** `member` (books classes), `staff` (clocks in/out, sees own timesheet), `admin` (everything). Everyone signs up as a member; admins grant `staff`/`admin`.
 
-**Time clock.** Staff clock in and out from a phone-friendly widget. The API refuses a second clock-in while a shift is open and refuses a clock-out with no open shift. Punches optionally carry a location label and/or a GPS fix. Shifts and pay-period totals are derived by pairing punches; unmatched punches are surfaced rather than silently guessed at.
+**Teaching.** There is no time clock. Instructors sign up to teach classes on the Teach page (an atomic claim, so two people can't take the same class), and admins can assign or reassign anyone from the Teach page or the admin Classes page. Admins can also add custom classes, with or without an instructor.
 
-**Timesheets.** Staff see their own pay periods; admins see everyone's, can page back through periods, edit or delete any punch, and export a payroll CSV. Every admin edit keeps the original timestamp and appends an audit entry (field, old value, new value, reason, who, when). Deletes are soft, so the trail survives.
+**Hours.** Hours come from the classes each instructor is signed up to teach: classes that have ended count as taught, the rest as scheduled. Staff see their own pay periods; admins see everyone's and can export a payroll CSV (one line per class taught).
+
+**Website sync.** Admin > Sync > "Sync from DK website" reads the weekly timetable on dkfitnessarts.com/schedule (allowed by its robots.txt) and adds this week's and next week's classes. It also runs with the daily cron. The site lists only start times, so end times and capacities come from per-program defaults. Classes already on the schedule at the same time are left alone.
 
 **Class schedule.** Class occurrences are synced from ZenPlanner (partner API when available, otherwise the public calendar — see below), keyed by ZenPlanner's appointment GUID so re-runs update rather than duplicate. Every run writes a `syncLogs` entry with counts, warnings and errors, and the admin UI shows them.
 
@@ -175,7 +177,7 @@ Notes: sessions are JWT-based, so no session store is needed on serverless. The 
 3. **Network Access** → Vercel functions have no fixed egress IPs on Hobby/Pro, so allow `0.0.0.0/0` and rely on credentials + TLS, or use Atlas's Vercel integration / private networking on higher tiers.
 4. Copy the connection string into `MONGODB_URI` and append the database name, e.g. `…mongodb.net/dkfitnessarts?retryWrites=true&w=majority`.
 
-Indexes (unique `users.email`, unique `classes.sourceId`, the partial unique index that stops double-booking, and the punch/class query indexes) are declared on the schemas and created automatically on first use.
+Indexes (unique `users.email`, unique `classes.sourceId`, the partial unique index that stops double-booking, and the class query indexes) are declared on the schemas and created automatically on first use.
 
 ---
 
@@ -195,7 +197,7 @@ npm run test:sync   # upsert behaviour: no duplicates, admin overrides survive a
 npm run build && npm run test:e2e   # drives the real HTTP API end to end
 ```
 
-`npm run test:e2e` boots the production server against an in-memory database and exercises 56 checks: bootstrap and role guards, double clock-in/clock-out rejection, punch editing with audit trail, CSV export permissions, booking, full-class waitlisting, waitlist auto-promotion on cancel, admin capacity override, and the sync's robots.txt refusal.
+`npm run test:e2e` boots the production server against an in-memory database and exercises bootstrap and role guards, teaching sign-ups and admin assignment, hours built from classes taught, CSV export permissions, booking, full-class waitlisting, waitlist auto-promotion on cancel, admin capacity override, and the sync's robots.txt refusal.
 
 ---
 
@@ -208,9 +210,9 @@ src/
                        dashboard, timesheet
     admin/             overview, classes, classes/[id] (roster), users,
                        timesheets, sync
-    api/               auth, bootstrap-admin, punches, timesheets, classes,
+    api/               auth, bootstrap-admin, timesheets, classes (+ teach),
                        signups, admin/*, cron/sync-classes
-  components/          NavBar, ClockWidget, ClassBrowser, TimesheetView
+  components/          NavBar, TeachBoard, NewClassForm, ClassBrowser, TimesheetView
   lib/
     api.ts             route helpers: auth guards, validation, error shaping
     auth.ts            NextAuth options (credentials + JWT role claim)
@@ -219,7 +221,7 @@ src/
     time.ts            timezone conversions (Intl-based, no deps)
     timesheets.ts      pay periods, shift pairing, CSV
     validation.ts      zod schemas for every route
-    models/            User, Punch, ClassSession, Signup, SyncLog
+    models/            User, ClassSession (with teacherId), Signup, SyncLog
     zenplanner/        api.ts, scraper.ts, parse.ts, robots.ts, sync.ts
   middleware.ts        edge role gate (redirects pages, JSON-errors API routes)
 scripts/               seed-admin.ts, run-sync.ts
@@ -240,9 +242,9 @@ tests/                 unit tests + fixtures + e2e/
 | `GET /api/classes/:id/roster` | admin | Booked + waitlist with positions |
 | `GET/POST /api/signups` | member | Book self; admin can book others / override |
 | `DELETE /api/signups/:id` | owner or admin | Promotes the waitlist |
-| `GET/POST /api/punches` | staff/admin | Clock in/out; admin can add a punch for someone |
-| `GET /api/punches/status` | staff/admin | Open-shift state for the widget |
-| `PATCH/DELETE /api/punches/:id` | admin | Audited edit / soft delete |
+| `POST/DELETE /api/classes/:id/teach` | staff/admin | Sign up to teach / drop; admins pass `teacherId` to assign |
+| `GET /api/instructors` | staff/admin | Active instructors for assign menus |
+| `POST /api/admin/sync/website` | admin | Sync from DK's website (`{"dryRun": true}` previews) |
 | `GET /api/timesheets` | staff/admin | Shifts + totals for a pay period |
 | `GET /api/timesheets/export` | admin | Payroll CSV |
 | `GET/PATCH /api/admin/users…` | admin | Roles, deactivation |
@@ -258,7 +260,6 @@ Every route validates its input with zod and returns `{ error, details? }` JSON 
 | Collection | Fields |
 | --- | --- |
 | `users` | `name, email (unique), passwordHash, role, phone, active, timestamps` |
-| `punches` | `userId, type (in\|out), timestamp, location, coordinates, note, source, originalTimestamp, editedBy/editedAt, edits[], deletedAt/deletedBy` |
 | `classsessions` | `sourceId (unique), source, name, description, instructor, location, startsAt/endsAt, date, startTime, endTime, dayOfWeek, timezone, maxCapacity, sourceCapacity, capacityOverridden, detailsOverridden, waitlistEnabled, cancelled, lastSeenAt, lastSyncedAt, sourceUrl` |
 | `signups` | `classId, userId, status (booked\|waitlisted\|cancelled), overrideCapacity, bookedBy, cancelledAt/By, promotedAt` |
 | `synclogs` | `ranAt, finishedAt, durationMs, strategy, trigger, triggeredBy, status, classesFound/Created/Updated/Unchanged, requestCount, warnings[], error` |
@@ -271,7 +272,7 @@ The brief left three questions open. Here's how the code answers them, and what 
 
 **Can the gym get ZenPlanner/Daxko API credentials?** Unknown — worth asking Daxko support, since it would replace the scraper entirely. The API client is written and wired in; adding credentials switches the sync over with no code change. **This is the one thing that still needs a human at the gym to chase.**
 
-**Should clock in/out be geofenced?** v1 is honour-system, with an optional location label and an optional GPS fix stored alongside the punch (staff opt in per punch; a denied permission never blocks the punch). That gives the gym evidence without building enforcement no one asked for. If they later want a geofence, the coordinates are already on the punch — add a radius check in `POST /api/punches`.
+**Why no time clock?** DK pays instructors for the classes they teach, so hours come straight from the classes they sign up for. That removes forgotten punches and edits. If the gym later wants prep time paid, add a per-class buffer in `summarizeTeaching`.
 
 **Should capacity come from ZenPlanner or from admins?** Both, in that order, with admins winning permanently. A synced capacity is used when ZenPlanner reports one, otherwise `DEFAULT_CLASS_CAPACITY`. The moment an admin sets a capacity, the class is flagged `capacityOverridden` and no future sync touches it — the same applies to names and descriptions via `detailsOverridden`. Raising capacity immediately promotes waitlisted members.
 

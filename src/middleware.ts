@@ -18,7 +18,9 @@ const pageMiddleware = withAuth({
       const path = req.nextUrl.pathname;
       if (!token?.id) return false;
       if (path.startsWith("/admin")) return token.role === "admin";
-      if (path.startsWith("/timesheet")) return token.role === "staff" || token.role === "admin";
+      if (path.startsWith("/timesheet") || path.startsWith("/teach")) {
+        return token.role === "staff" || token.role === "admin";
+      }
       return true;
     },
   },
@@ -34,7 +36,8 @@ async function apiMiddleware(request: NextRequest) {
   if (path.startsWith("/api/admin") && token.role !== "admin") {
     return NextResponse.json({ error: "You do not have permission to do that." }, { status: 403 });
   }
-  if (path.startsWith("/api/timesheets") && token.role !== "staff" && token.role !== "admin") {
+  const staffOnly = path.startsWith("/api/timesheets") || path.startsWith("/api/instructors");
+  if (staffOnly && token.role !== "staff" && token.role !== "admin") {
     return NextResponse.json({ error: "You do not have permission to do that." }, { status: 403 });
   }
   return NextResponse.next();
@@ -52,8 +55,10 @@ export const config = {
     "/dashboard/:path*",
     "/my-classes/:path*",
     "/timesheet/:path*",
+    "/teach/:path*",
     "/admin/:path*",
     "/api/admin/:path*",
     "/api/timesheets/:path*",
+    "/api/instructors/:path*",
   ],
 };

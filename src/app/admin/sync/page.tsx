@@ -45,6 +45,10 @@ export default function AdminSyncPage() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [webRunning, setWebRunning] = useState<"sync" | "preview" | null>(null);
+  const [preview, setPreview] = useState<Array<{ date: string; startTime: string; endTime: string; name: string }> | null>(
+    null,
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -85,24 +89,94 @@ export default function AdminSyncPage() {
     }
   }
 
+  async function syncWebsite(dryRun: boolean) {
+    setWebRunning(dryRun ? "preview" : "sync");
+    setNotice("");
+    setError("");
+    try {
+      const result = await api<{
+        status: string;
+        weeklySlots: number;
+        classesFound: number;
+        created: number;
+        updated: number;
+        alreadyScheduled: number;
+        from: string;
+        to: string;
+        error?: string;
+        preview?: Array<{ date: string; startTime: string; endTime: string; name: string }>;
+      }>("/api/admin/sync/website", { method: "POST", json: { dryRun } });
+      if (dryRun) {
+        setPreview(result.preview ?? []);
+        setNotice(`The website lists ${result.weeklySlots} weekly class times: ${result.classesFound} classes from ${result.from} to ${result.to}.`);
+      } else {
+        setPreview(null);
+        setNotice(
+          `Synced ${result.classesFound} classes from the website (${result.from} to ${result.to}): ${result.created} added, ` +
+            `${result.updated} updated, ${result.alreadyScheduled} already on the schedule.`,
+        );
+        await load();
+      }
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setWebRunning(null);
+    }
+  }
+
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold">Schedule sync</h2>
-          <p className="text-sm text-ink-500">Pull the latest classes from ZenPlanner and review past runs.</p>
-        </div>
-        <button type="button" className="btn btn-primary" disabled={running} onClick={runNow}>
-          {running ? "Syncing…" : "Run sync now"}
-        </button>
+      <header>
+        <h2 className="text-lg font-bold">Schedule sync</h2>
+        <p className="text-sm text-ink-500">Bring in classes from DK&apos;s website or ZenPlanner, and review past runs.</p>
       </header>
 
       {notice ? <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p> : null}
       {error ? <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-700">{error}</p> : null}
 
+      <section className="card space-y-3 p-5">
+        <div>
+          <h3 className="font-bold">DK website timetable</h3>
+          <p className="text-sm text-ink-500">
+            Reads the weekly schedule on dkfitnessarts.com and adds this week&apos;s and next week&apos;s classes. It also
+            runs once a day on its own. Classes already on the schedule at the same time are left alone.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="btn btn-primary" disabled={webRunning !== null} onClick={() => syncWebsite(false)}>
+            {webRunning === "sync" ? "Syncing…" : "Sync from DK website"}
+          </button>
+          <button type="button" className="btn btn-ghost" disabled={webRunning !== null} onClick={() => syncWebsite(true)}>
+            {webRunning === "preview" ? "Reading…" : "Preview"}
+          </button>
+        </div>
+        {preview ? (
+          <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-100 text-sm">
+            {preview.map((item) => (
+              <li key={`${item.date}-${item.startTime}-${item.name}`} className="flex justify-between gap-3 px-3 py-2">
+                <span className="font-medium">{item.name}</span>
+                <span className="shrink-0 text-ink-500">
+                  {item.date} · {item.startTime}–{item.endTime}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </section>
+
+      <section className="card flex flex-wrap items-center justify-between gap-3 p-5">
+        <div>
+          <h3 className="font-bold">ZenPlanner</h3>
+          <p className="text-sm text-ink-500">Needs partner API access or the gym&apos;s OK to read its calendar.</p>
+        </div>
+        <button type="button" className="btn btn-ghost" disabled={running} onClick={runNow}>
+          {running ? "Syncing…" : "Run ZenPlanner sync"}
+        </button>
+      </section>
+
       {config ? (
         <section className="card space-y-2 p-5 text-sm">
-          <h3 className="font-bold">Configuration</h3>
+          <h3 className="font-bold">ZenPlanner settings</h3>
           <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
             <Row label="Active source" value={config.apiConfigured ? "Daxko partner API" : "Public site scraper"} />
             <Row label="Site" value={config.siteUrl} />

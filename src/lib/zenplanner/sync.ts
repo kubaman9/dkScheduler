@@ -22,7 +22,7 @@ export type RunSyncOptions = {
  */
 export async function upsertClasses(
   classes: NormalizedClass[],
-  source: "zenplanner-api" | "zenplanner-scrape",
+  source: "zenplanner-api" | "zenplanner-scrape" | "website",
   runStartedAt: Date,
 ): Promise<{ created: number; updated: number; unchanged: number; warnings: string[] }> {
   const timeZone = env.gymTimezone;
@@ -96,7 +96,8 @@ export async function upsertClasses(
     if (!existing.detailsOverridden) {
       set("name", item.name);
       if (item.description) set("description", item.description);
-      if (item.instructor) set("instructor", item.instructor);
+      // Once a staff member signs up to teach, their name wins over the source.
+      if (item.instructor && !existing.teacherId) set("instructor", item.instructor);
       if (item.location) set("location", item.location);
     }
 
@@ -120,8 +121,8 @@ export async function upsertClasses(
  * Mark future synced classes that vanished from the source as cancelled, so
  * members stop seeing classes the gym removed. Manual classes are untouched.
  */
-async function reconcileMissing(
-  source: "zenplanner-api" | "zenplanner-scrape",
+export async function reconcileMissing(
+  source: "zenplanner-api" | "zenplanner-scrape" | "website",
   runStartedAt: Date,
   windowEnd: Date,
 ): Promise<number> {

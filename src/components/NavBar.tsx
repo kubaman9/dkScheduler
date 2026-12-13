@@ -11,7 +11,8 @@ const LINKS: NavLink[] = [
   { href: "/schedule", label: "Schedule" },
   { href: "/my-classes", label: "My classes" },
   { href: "/dashboard", label: "Dashboard" },
-  { href: "/timesheet", label: "Timesheet", roles: ["staff", "admin"] },
+  { href: "/teach", label: "Teach", roles: ["staff", "admin"] },
+  { href: "/timesheet", label: "Hours", roles: ["staff", "admin"] },
   { href: "/admin", label: "Admin", roles: ["admin"] },
 ];
 

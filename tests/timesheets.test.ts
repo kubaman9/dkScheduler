@@ -1,58 +1,63 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildShifts, payPeriodFor, shiftsToCsv } from "../src/lib/timesheets.ts";
+import { payPeriodFor, summarizeTeaching, teachingToCsv } from "../src/lib/timesheets.ts";
 
 const CHICAGO = "America/Chicago";
 
-function punch(id: string, type: "in" | "out", iso: string) {
-  return { _id: id, type, timestamp: iso };
+function cls(id: string, startIso: string, endIso: string, cancelled = false) {
+  return {
+    _id: id,
+    name: `Class ${id}`,
+    date: startIso.slice(0, 10),
+    startTime: "17:00",
+    endTime: "18:00",
+    startsAt: startIso,
+    endsAt: endIso,
+    cancelled,
+  };
 }
 
-test("buildShifts pairs punches and totals hours", () => {
-  const summary = buildShifts([
-    punch("1", "in", "2026-08-03T14:00:00Z"),
-    punch("2", "out", "2026-08-03T18:30:00Z"),
-    punch("3", "in", "2026-08-04T14:00:00Z"),
-    punch("4", "out", "2026-08-04T16:00:00Z"),
-  ]);
-
-  assert.equal(summary.shifts.length, 2);
-  assert.equal(summary.orphans.length, 0);
-  assert.equal(summary.totalHours, 6.5);
-});
-
-test("buildShifts treats a trailing clock-in as an open shift", () => {
-  const now = new Date("2026-08-03T16:00:00Z");
-  const summary = buildShifts([punch("1", "in", "2026-08-03T14:00:00Z")], now);
-
-  assert.equal(summary.shifts.length, 1);
-  assert.equal(summary.shifts[0].open, true);
-  assert.equal(summary.shifts[0].clockOut, null);
-  assert.equal(summary.totalHours, 2);
-});
-
-test("buildShifts reports unmatched punches instead of guessing", () => {
-  const summary = buildShifts([
-    punch("1", "out", "2026-08-03T12:00:00Z"), // out with no in
-    punch("2", "in", "2026-08-03T14:00:00Z"),
-    punch("3", "in", "2026-08-03T15:00:00Z"), // double in
-    punch("4", "out", "2026-08-03T16:00:00Z"),
-  ]);
-
-  assert.equal(summary.shifts.length, 1);
-  assert.equal(summary.shifts[0].clockIn._id, "3");
-  assert.deepEqual(
-    summary.orphans.map((entry) => entry._id),
-    ["1", "2"],
+test("summarizeTeaching counts finished classes as taught hours", () => {
+  const now = new Date("2026-08-05T12:00:00Z");
+  const summary = summarizeTeaching(
+    [
+      cls("1", "2026-08-03T22:00:00Z", "2026-08-03T22:50:00Z"),
+      cls("2", "2026-08-04T22:00:00Z", "2026-08-04T23:10:00Z"),
+      cls("3", "2026-08-06T22:00:00Z", "2026-08-06T23:00:00Z"),
+    ],
+    now,
   );
-  assert.equal(summary.totalHours, 1);
+
+  assert.equal(summary.lines.length, 3);
+  assert.equal(summary.taughtHours, 2);
+  assert.equal(summary.scheduledHours, 1);
+  assert.deepEqual(
+    summary.lines.map((line) => line.status),
+    ["taught", "taught", "upcoming"],
+  );
 });
 
-test("buildShifts is order-independent", () => {
-  const ordered = buildShifts([punch("1", "in", "2026-08-03T14:00:00Z"), punch("2", "out", "2026-08-03T15:00:00Z")]);
-  const shuffled = buildShifts([punch("2", "out", "2026-08-03T15:00:00Z"), punch("1", "in", "2026-08-03T14:00:00Z")]);
-  assert.equal(ordered.totalHours, shuffled.totalHours);
-  assert.equal(shuffled.shifts.length, 1);
+test("summarizeTeaching skips cancelled classes and flags one under way", () => {
+  const now = new Date("2026-08-03T22:30:00Z");
+  const summary = summarizeTeaching(
+    [
+      cls("1", "2026-08-03T22:00:00Z", "2026-08-03T23:00:00Z"),
+      cls("2", "2026-08-02T22:00:00Z", "2026-08-02T23:00:00Z", true),
+    ],
+    now,
+  );
+
+  assert.equal(summary.lines.length, 1);
+  assert.equal(summary.lines[0].status, "in progress");
+  assert.equal(summary.taughtHours, 0);
+  assert.equal(summary.scheduledHours, 1);
+});
+
+test("summarizeTeaching is order-independent", () => {
+  const now = new Date("2026-08-10T00:00:00Z");
+  const a = cls("1", "2026-08-03T22:00:00Z", "2026-08-03T23:00:00Z");
+  const b = cls("2", "2026-08-01T22:00:00Z", "2026-08-01T22:30:00Z");
+  assert.deepEqual(summarizeTeaching([a, b], now), summarizeTeaching([b, a], now));
 });
 
 test("biweekly pay periods step in 14-day blocks from the anchor", () => {
@@ -95,22 +100,22 @@ test("weekly and semimonthly pay periods", () => {
   assert.equal(payPeriodFor(new Date("2026-01-05T12:00:00Z"), options, -1).startDate, "2025-12-16");
 });
 
-test("shiftsToCsv escapes separators", () => {
-  const csv = shiftsToCsv([
+test("teachingToCsv escapes separators", () => {
+  const csv = teachingToCsv([
     {
       userName: 'Doe, "Jane"',
       userEmail: "jane@example.com",
       date: "2026-08-03",
-      clockIn: "Mon, Aug 3, 9:00 AM",
-      clockOut: "Mon, Aug 3, 1:30 PM",
-      hours: 4.5,
-      location: "Front desk",
-      edited: true,
+      className: "Sparring",
+      start: "5:00 PM",
+      end: "6:00 PM",
+      hours: 1,
+      status: "taught",
     },
   ]);
 
   const [header, row] = csv.split("\n");
-  assert.equal(header, "Name,Email,Date,Clock in,Clock out,Hours,Location,Edited");
+  assert.equal(header, "Name,Email,Date,Class,Start,End,Hours,Status");
   assert.ok(row.startsWith('"Doe, ""Jane"""'));
-  assert.ok(row.endsWith(",4.50,Front desk,yes"));
+  assert.ok(row.endsWith(",1.00,taught"));
 });

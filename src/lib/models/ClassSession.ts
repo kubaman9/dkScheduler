@@ -1,6 +1,6 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
 
-export const CLASS_SOURCES = ["zenplanner-api", "zenplanner-scrape", "manual"] as const;
+export const CLASS_SOURCES = ["zenplanner-api", "zenplanner-scrape", "website", "manual"] as const;
 export type ClassSource = (typeof CLASS_SOURCES)[number];
 
 /**
@@ -15,6 +15,11 @@ const ClassSessionSchema = new Schema(
     name: { type: String, required: true, trim: true, maxlength: 200 },
     description: { type: String, default: "", maxlength: 4000 },
     instructor: { type: String, default: "", maxlength: 120 },
+    /**
+     * The staff member signed up to teach this occurrence. Their hours come
+     * from the classes they teach, so there is no separate time clock.
+     */
+    teacherId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
     location: { type: String, default: "", maxlength: 200 },
 
     /** Absolute instant the class starts (UTC). Drives every query. */

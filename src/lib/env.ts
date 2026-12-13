@@ -47,6 +47,10 @@ export const env = {
   get demoMode() {
     return bool("NEXT_PUBLIC_DEMO_MODE", false);
   },
+  /** DK's public weekly timetable, used by the "Sync from website" action. */
+  get websiteScheduleUrl() {
+    return str("DK_SCHEDULE_URL", "https://dkfitnessarts.com/schedule/");
+  },
   get payPeriodAnchor() {
     return str("PAY_PERIOD_ANCHOR", "2024-01-01");
   },

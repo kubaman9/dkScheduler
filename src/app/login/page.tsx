@@ -9,8 +9,8 @@ const DEMO_MODE = ["1", "true", "yes", "on"].includes((process.env.NEXT_PUBLIC_D
 const DEMO_PASSWORD = "demo1234";
 const DEMO_LOGINS = [
   { label: "Member", hint: "book classes, join a waitlist", email: "member@demo.example" },
-  { label: "Instructor", hint: "clock in/out, timesheet", email: "staff@demo.example" },
-  { label: "Admin", hint: "rosters, capacity, payroll", email: "admin@demo.example" },
+  { label: "Instructor", hint: "pick up classes, see hours", email: "staff@demo.example" },
+  { label: "Admin", hint: "assign instructors, add classes, payroll", email: "admin@demo.example" },
 ];
 
 function LoginForm() {

@@ -24,7 +24,7 @@ export type FetchStats = {
 
 export type SyncResult = {
   status: "success" | "partial" | "failed" | "skipped";
-  strategy: "zenplanner-api" | "zenplanner-scrape" | "none";
+  strategy: "zenplanner-api" | "zenplanner-scrape" | "website" | "none";
   classesFound: number;
   created: number;
   updated: number;

@@ -7,7 +7,7 @@ export default function SchedulePage() {
     <div className="space-y-6">
       <header>
         <h1 className="text-2xl font-black">Class schedule</h1>
-        <p className="text-sm text-ink-500">Synced from the gym&apos;s ZenPlanner calendar.</p>
+        <p className="text-sm text-ink-500">Follows DK Fitness ArtsSynced from the gym&apos;s ZenPlanner calendar.apos; weekly timetable.</p>
       </header>
       <ClassBrowser />
     </div>

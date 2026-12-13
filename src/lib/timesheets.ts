@@ -70,79 +70,75 @@ export function payPeriodFor(reference: Date, options: PayPeriodOptions, offset 
   };
 }
 
-export type PunchLike = {
+export type TaughtClassLike = {
   _id: string;
-  type: "in" | "out";
-  timestamp: string | Date;
-  location?: string;
-  note?: string;
+  name: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  startsAt: string | Date;
+  endsAt: string | Date;
+  cancelled?: boolean;
 };
 
-export type Shift = {
-  clockIn: PunchLike;
-  clockOut: PunchLike | null;
-  /** Milliseconds worked; for an open shift this is time so far. */
-  durationMs: number;
-  open: boolean;
+export type TeachingStatus = "taught" | "upcoming" | "in progress";
+
+export type TeachingLine = {
+  classId: string;
+  name: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  hours: number;
+  status: TeachingStatus;
 };
 
-export type ShiftSummary = {
-  shifts: Shift[];
-  /** Punches that could not be paired (e.g. an `out` with no matching `in`). */
-  orphans: PunchLike[];
-  totalMs: number;
-  /** Total worked hours rounded to 2dp — what payroll cares about. */
-  totalHours: number;
+export type TeachingSummary = {
+  lines: TeachingLine[];
+  /** Hours from classes that have finished: what payroll pays. */
+  taughtHours: number;
+  /** Hours from classes still ahead (or under way) in the period. */
+  scheduledHours: number;
 };
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /**
- * Pair punches into shifts. Input may be in any order; ties are broken by
- * putting `in` before `out` so a same-second pair still forms a shift.
- *
- * `now` bounds an open shift so the UI can show a live running total.
+ * Turn the classes someone is signed up to teach into timesheet lines.
+ * A class counts as taught once it has ended; cancelled classes never count.
  */
-export function buildShifts(punches: PunchLike[], now: Date = new Date()): ShiftSummary {
-  const ordered = [...punches].sort((a, b) => {
-    const diff = new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime();
-    if (diff !== 0) return diff;
-    if (a.type === b.type) return 0;
-    return a.type === "in" ? -1 : 1;
-  });
+export function summarizeTeaching(classes: TaughtClassLike[], now: Date = new Date()): TeachingSummary {
+  const lines: TeachingLine[] = [];
+  let taughtMs = 0;
+  let scheduledMs = 0;
 
-  const shifts: Shift[] = [];
-  const orphans: PunchLike[] = [];
-  let pendingIn: PunchLike | null = null;
+  const ordered = [...classes]
+    .filter((item) => !item.cancelled)
+    .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 
-  for (const punch of ordered) {
-    if (punch.type === "in") {
-      // Two `in`s in a row: the first one never got closed.
-      if (pendingIn) orphans.push(pendingIn);
-      pendingIn = punch;
-      continue;
-    }
-    if (!pendingIn) {
-      orphans.push(punch);
-      continue;
-    }
-    const durationMs = Math.max(
-      0,
-      new Date(punch.timestamp).getTime() - new Date(pendingIn.timestamp).getTime(),
-    );
-    shifts.push({ clockIn: pendingIn, clockOut: punch, durationMs, open: false });
-    pendingIn = null;
+  for (const item of ordered) {
+    const start = new Date(item.startsAt).getTime();
+    const end = new Date(item.endsAt).getTime();
+    const durationMs = Math.max(0, end - start);
+    const status: TeachingStatus =
+      end <= now.getTime() ? "taught" : start <= now.getTime() ? "in progress" : "upcoming";
+    if (status === "taught") taughtMs += durationMs;
+    else scheduledMs += durationMs;
+    lines.push({
+      classId: item._id,
+      name: item.name,
+      date: item.date,
+      startTime: item.startTime,
+      endTime: item.endTime,
+      hours: round2(durationMs / 3_600_000),
+      status,
+    });
   }
 
-  if (pendingIn) {
-    const durationMs = Math.max(0, now.getTime() - new Date(pendingIn.timestamp).getTime());
-    shifts.push({ clockIn: pendingIn, clockOut: null, durationMs, open: true });
-  }
-
-  const totalMs = shifts.reduce((sum, shift) => sum + shift.durationMs, 0);
   return {
-    shifts,
-    orphans,
-    totalMs,
-    totalHours: Math.round((totalMs / 3_600_000) * 100) / 100,
+    lines,
+    taughtHours: round2(taughtMs / 3_600_000),
+    scheduledHours: round2(scheduledMs / 3_600_000),
   };
 }
 
@@ -153,37 +149,28 @@ export function formatDuration(ms: number): string {
   return `${hours}h ${pad(minutes)}m`;
 }
 
-/** Build a CSV export of shifts for payroll. */
-export function shiftsToCsv(
+/** Build a payroll CSV with one line per class taught. */
+export function teachingToCsv(
   rows: Array<{
     userName: string;
     userEmail: string;
     date: string;
-    clockIn: string;
-    clockOut: string;
+    className: string;
+    start: string;
+    end: string;
     hours: number;
-    location: string;
-    edited: boolean;
+    status: TeachingStatus;
   }>,
 ): string {
-  const header = ["Name", "Email", "Date", "Clock in", "Clock out", "Hours", "Location", "Edited"];
-  const escape = (value: string | number | boolean) => {
+  const header = ["Name", "Email", "Date", "Class", "Start", "End", "Hours", "Status"];
+  const escape = (value: string | number) => {
     const text = String(value);
     return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   const lines = [header.join(",")];
   for (const row of rows) {
     lines.push(
-      [
-        row.userName,
-        row.userEmail,
-        row.date,
-        row.clockIn,
-        row.clockOut,
-        row.hours.toFixed(2),
-        row.location,
-        row.edited ? "yes" : "no",
-      ]
+      [row.userName, row.userEmail, row.date, row.className, row.start, row.end, row.hours.toFixed(2), row.status]
         .map(escape)
         .join(","),
     );

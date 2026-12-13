@@ -13,11 +13,11 @@ export default async function HomePage() {
         <div className="bg-ink-900 px-6 py-10 text-white sm:px-10">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-500">DK Fitness Arts</p>
           <h1 className="mt-3 text-3xl font-black leading-tight sm:text-4xl">
-            Book your mat time. Clock your shift. All in one place.
+            Book your mat time. Pick up classes to teach. All in one place.
           </h1>
           <p className="mt-3 max-w-2xl text-sm text-slate-300">
-            The class schedule mirrors the gym&apos;s ZenPlanner calendar, so what you see here is what&apos;s on the
-            floor. Members reserve spots, staff punch in and out, and admins keep rosters and hours straight.
+            The class schedule follows DK&apos;s own weekly timetable, so what you see here is what&apos;s on the floor.
+            Members reserve spots, instructors sign up to teach, and their hours come straight from those classes.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="/schedule" className="btn btn-primary">
@@ -40,13 +40,13 @@ export default async function HomePage() {
           },
           {
             title: "Staff",
-            body: "Clock in from your phone on the gym floor and check your hours for the current pay period.",
-            href: "/dashboard",
-            cta: "Go to the clock",
+            body: "Pick up the classes you'll teach from your phone. Your hours for the pay period add up from them.",
+            href: "/teach",
+            cta: "Pick up classes",
           },
           {
             title: "Admins",
-            body: "Set capacities, manage rosters and roles, edit punches with a full audit trail, and watch the sync.",
+            body: "Add custom classes, assign instructors, sync the week from DK's website, and export payroll hours.",
             href: "/admin",
             cta: "Open admin",
           },

@@ -6,6 +6,7 @@ import { ClassSession } from "@/lib/models/ClassSession";
 import { Signup } from "@/lib/models/Signup";
 import { classCreateSchema, classListQuerySchema } from "@/lib/validation";
 import { env } from "@/lib/env";
+import { findTeacher } from "@/lib/teaching";
 import { addDaysToDateString, localDateTimeToUtc, localDayOfWeek, toLocalDateString } from "@/lib/time";
 
 export type ClassListItem = {
@@ -28,6 +29,10 @@ export type ClassListItem = {
   waitlistEnabled: boolean;
   capacityOverridden: boolean;
   source: string;
+  /** Who is signed up to teach it, if anyone. */
+  teacher: { id: string; name: string } | null;
+  /** True when the signed-in viewer is the one teaching it. */
+  teaching: boolean;
   mySignup: { _id: string; status: "booked" | "waitlisted" } | null;
 };
 
@@ -119,6 +124,8 @@ export const GET = handle(async (request: Request) => {
       waitlistEnabled: session.waitlistEnabled,
       capacityOverridden: session.capacityOverridden,
       source: session.source,
+      teacher: session.teacherId ? { id: String(session.teacherId), name: session.instructor ?? "" } : null,
+      teaching: Boolean(viewer && session.teacherId && String(session.teacherId) === viewer.id),
       mySignup: mine.get(String(session._id)) ?? null,
     };
   });
@@ -126,7 +133,7 @@ export const GET = handle(async (request: Request) => {
   return jsonOk({ timezone: timeZone, from: fromDate, to: toDate, classes: items });
 });
 
-/** POST /api/classes — admin-created one-off class (not from ZenPlanner). */
+/** POST /api/classes — admin-created custom class, optionally with an instructor. */
 export const POST = handle(async (request: Request) => {
   await requireAdmin();
   const body = await parseBody(request, classCreateSchema);
@@ -138,13 +145,15 @@ export const POST = handle(async (request: Request) => {
 
   const startsAt = localDateTimeToUtc(body.date, body.startTime, timeZone);
   const endsAt = localDateTimeToUtc(body.date, body.endTime, timeZone);
+  const teacher = body.teacherId ? await findTeacher(objectId(body.teacherId, "teacherId")) : null;
 
   const session = await ClassSession.create({
     sourceId: `manual:${crypto.randomUUID()}`,
     source: "manual",
     name: body.name,
     description: body.description ?? "",
-    instructor: body.instructor ?? "",
+    instructor: teacher?.name ?? body.instructor ?? "",
+    teacherId: teacher?._id ?? null,
     location: body.location ?? "",
     startsAt,
     endsAt,

@@ -1,9 +1,8 @@
 import bcrypt from "bcryptjs";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { dbConnect } from "./mongodb";
 import { env } from "./env";
 import { ClassSession } from "./models/ClassSession";
-import { Punch } from "./models/Punch";
 import { Signup } from "./models/Signup";
 import { User } from "./models/User";
 import { addDaysToDateString, localDateTimeToUtc, localDayOfWeek, toLocalDateString } from "./time";
@@ -19,10 +18,10 @@ export const DEMO_PASSWORD = "demo1234";
 export const DEMO_EMAIL_DOMAIN = "demo.example";
 
 export const DEMO_ACCOUNTS = [
-  { role: "admin", name: "Dana Kim (demo admin)", email: `admin@${DEMO_EMAIL_DOMAIN}` },
-  { role: "staff", name: "Sam Rivera (demo instructor)", email: `staff@${DEMO_EMAIL_DOMAIN}` },
-  { role: "staff", name: "Chris Park (demo instructor)", email: `staff2@${DEMO_EMAIL_DOMAIN}` },
-  { role: "member", name: "Alex Chen (demo member)", email: `member@${DEMO_EMAIL_DOMAIN}` },
+  { role: "admin", name: "Dana Kim", email: `admin@${DEMO_EMAIL_DOMAIN}` },
+  { role: "staff", name: "Sam Rivera", email: `staff@${DEMO_EMAIL_DOMAIN}` },
+  { role: "staff", name: "Chris Park", email: `staff2@${DEMO_EMAIL_DOMAIN}` },
+  { role: "member", name: "Alex Chen", email: `member@${DEMO_EMAIL_DOMAIN}` },
 ] as const;
 
 const EXTRA_MEMBERS = [
@@ -81,7 +80,8 @@ export type DemoSeedResult = {
   users: number;
   classes: number;
   signups: number;
-  punches: number;
+  /** Classes with an instructor signed up to teach them. */
+  assigned: number;
 };
 
 /** Removes every demo record, then writes a fresh set around today's date. */
@@ -98,7 +98,10 @@ export async function demoDataMissing(now: Date = new Date()): Promise<boolean> 
     sourceId: /^demo-/,
     startsAt: { $gte: now, $lte: weekAhead },
   });
-  return !upcoming;
+  if (!upcoming) return true;
+  // Older demo data predates instructors signing up for classes.
+  const taught = await ClassSession.exists({ sourceId: /^demo-/, teacherId: { $ne: null } });
+  return !taught;
 }
 
 export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResult> {
@@ -108,15 +111,20 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
   // --- wipe previous demo data --------------------------------------------
   const oldUsers = await User.find({ email: { $regex: `@${DEMO_EMAIL_DOMAIN.replace(".", "\\.")}$` } }, { _id: 1 }).lean();
   const oldUserIds = oldUsers.map((u) => u._id);
-  const oldClasses = await ClassSession.find({ sourceId: { $regex: "^demo-" } }, { _id: 1 }).lean();
+  // Website-synced classes go too, so a reset never leaves the same class twice.
+  const oldClasses = await ClassSession.find(
+    { $or: [{ sourceId: { $regex: "^demo-" } }, { source: "website" }] },
+    { _id: 1 },
+  ).lean();
   const oldClassIds = oldClasses.map((c) => c._id);
   await Signup.deleteMany({ $or: [{ classId: { $in: oldClassIds } }, { userId: { $in: oldUserIds } }] });
-  await Punch.deleteMany({ userId: { $in: oldUserIds } });
+  // Time-clock punches from before hours came from classes.
+  await mongoose.connection.collection("punches").deleteMany({ userId: { $in: oldUserIds } });
   await ClassSession.deleteMany({ _id: { $in: oldClassIds } });
   await User.deleteMany({ _id: { $in: oldUserIds } });
 
   // Make sure unique indexes exist before inserting.
-  await Promise.all([User.init(), ClassSession.init(), Signup.init(), Punch.init()]);
+  await Promise.all([User.init(), ClassSession.init(), Signup.init()]);
 
   // --- users ---------------------------------------------------------------
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
@@ -138,22 +146,35 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
   const member = byEmail.get(`member@${DEMO_EMAIL_DOMAIN}`)!;
   const extras = users.filter((u) => u.role === "member" && !u._id.equals(member._id));
 
-  // --- classes: last 7 days through the next 21 -----------------------------
+  // --- classes: last 14 days through the next 21 ----------------------------
+  // Past classes were taught by the usual instructor, so hours show up. About
+  // a third of upcoming classes are left open for instructors to pick up.
+  const teachers = new Map([
+    ["Sam Rivera", staff],
+    ["Chris Park", staff2],
+    ["Dana Kim", admin],
+  ]);
   const today = toLocalDateString(now, tz);
   const classDocs = [];
-  for (let offset = -7; offset <= 21; offset += 1) {
+  let upcomingIndex = 0;
+  for (let offset = -14; offset <= 21; offset += 1) {
     const date = addDaysToDateString(today, offset);
     const dayOfWeek = localDayOfWeek(localDateTimeToUtc(date, "12:00", tz), tz);
     for (const t of TIMETABLE) {
       if (!t.days.includes(dayOfWeek)) continue;
+      const startsAt = localDateTimeToUtc(date, t.start, tz);
+      const isPast = startsAt <= now;
+      const open = !isPast && upcomingIndex++ % 3 === 1;
+      const teacher = open ? null : teachers.get(t.instructor) ?? null;
       classDocs.push({
         sourceId: `demo-${date}-${t.start}-${t.name}`,
         source: "manual" as const,
         name: t.name,
         description: t.description,
-        instructor: t.instructor,
+        instructor: teacher ? teacher.name : "",
+        teacherId: teacher ? teacher._id : null,
         location: t.location,
-        startsAt: localDateTimeToUtc(date, t.start, tz),
+        startsAt,
         endsAt: localDateTimeToUtc(date, t.end, tz),
         date,
         startTime: t.start,
@@ -197,31 +218,6 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
   memberClasses.forEach((c) => add(c._id, member._id, "booked"));
   await Signup.insertMany(signups);
 
-  // --- punches: each instructor's shifts over the last two weeks, built from
-  // the classes they teach (in 20 minutes before the first, out 15 after the last).
-  const instructors = new Map([
-    ["Sam Rivera", staff._id],
-    ["Chris Park", staff2._id],
-    ["Dana Kim", admin._id],
-  ]);
-  const toMinutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3));
-  const toClock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-  const punches = [];
-  for (let offset = -14; offset <= -1; offset += 1) {
-    const date = addDaysToDateString(today, offset);
-    const dow = localDayOfWeek(localDateTimeToUtc(date, "12:00", tz), tz);
-    for (const [name, userId] of instructors) {
-      const taught = TIMETABLE.filter((t) => t.instructor === name && t.days.includes(dow));
-      if (taught.length === 0) continue;
-      const first = Math.min(...taught.map((t) => toMinutes(t.start))) - 20;
-      const last = Math.max(...taught.map((t) => toMinutes(t.end))) + 15;
-      punches.push(
-        { userId, type: "in", timestamp: localDateTimeToUtc(date, toClock(first), tz), location: "Front desk", source: "web" },
-        { userId, type: "out", timestamp: localDateTimeToUtc(date, toClock(last), tz), location: "Front desk", source: "web" },
-      );
-    }
-  }
-  await Punch.insertMany(punches);
-
-  return { users: users.length, classes: classes.length, signups: signups.length, punches: punches.length };
+  const assigned = classes.filter((c) => c.teacherId).length;
+  return { users: users.length, classes: classes.length, signups: signups.length, assigned };
 }

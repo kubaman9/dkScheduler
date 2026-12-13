@@ -25,43 +25,9 @@ export const bootstrapAdminSchema = registerSchema.extend({
   token: z.string().min(1, "Bootstrap token is required."),
 });
 
-export const punchSchema = z.object({
-  type: z.enum(["in", "out"]),
-  location: z.string().trim().max(200).optional().default(""),
-  note: z.string().trim().max(500).optional().default(""),
-  coordinates: z
-    .object({
-      lat: z.number().min(-90).max(90),
-      lng: z.number().min(-180).max(180),
-      accuracy: z.number().nonnegative().optional(),
-    })
-    .optional(),
-});
-
-export const punchUpdateSchema = z
-  .object({
-    timestamp: z.iso.datetime({ offset: true }).optional(),
-    type: z.enum(["in", "out"]).optional(),
-    location: z.string().trim().max(200).optional(),
-    note: z.string().trim().max(500).optional(),
-    reason: z.string().trim().max(500).optional().default(""),
-  })
-  .refine(
-    (value) =>
-      value.timestamp !== undefined ||
-      value.type !== undefined ||
-      value.location !== undefined ||
-      value.note !== undefined,
-    { message: "Nothing to update." },
-  );
-
-export const punchCreateSchema = z.object({
-  userId: z.string().min(1),
-  type: z.enum(["in", "out"]),
-  timestamp: z.iso.datetime({ offset: true }),
-  location: z.string().trim().max(200).optional().default(""),
-  note: z.string().trim().max(500).optional().default(""),
-  reason: z.string().trim().max(500).optional().default(""),
+/** POST /api/classes/:id/teach — staff claim a class; admins may name who teaches. */
+export const teachSchema = z.object({
+  teacherId: z.string().min(1).optional(),
 });
 
 export const timesheetQuerySchema = z.object({
@@ -92,6 +58,8 @@ export const classCreateSchema = z.object({
   endTime: timeString,
   maxCapacity: z.coerce.number().int().min(0).max(1000),
   waitlistEnabled: z.boolean().optional().default(true),
+  /** Optional staff member to teach it. */
+  teacherId: z.string().optional(),
 });
 
 export const classUpdateSchema = z

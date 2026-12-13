@@ -218,54 +218,51 @@ async function run() {
   });
   check("last admin cannot demote themselves", res.status === 409, `got ${res.status} ${JSON.stringify(res.body)}`);
 
-  console.log("\n[clock in / out]");
-  res = await m1.json("/api/punches", { method: "POST", body: JSON.stringify({ type: "in" }) });
-  check("member cannot clock in", res.status === 403, `got ${res.status}`);
+  console.log("\n[teaching + hours]");
+  const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const staffId = staffUser._id;
+  const upcomingClass = await admin.json("/api/classes", {
+    method: "POST",
+    body: JSON.stringify({ name: "Forms", date: day(1), startTime: "17:00", endTime: "18:00", maxCapacity: 10 }),
+  });
+  check("admin adds a custom class", upcomingClass.status === 201, JSON.stringify(upcomingClass.body));
+  const teachUrl = `/api/classes/${upcomingClass.body._id}/teach`;
 
-  res = await staff.json("/api/punches", { method: "POST", body: JSON.stringify({ type: "out" }) });
-  check("clock out with no open shift rejected", res.status === 409, `got ${res.status}`);
+  res = await m1.json(teachUrl, { method: "POST", body: "{}" });
+  check("member cannot sign up to teach", res.status === 403 || res.status === 401, `got ${res.status}`);
 
-  res = await staff.json("/api/punches", { method: "POST", body: JSON.stringify({ type: "in", location: "Front desk" }) });
-  check("staff clocks in", res.status === 201 && res.body.openShift === true, JSON.stringify(res.body));
+  res = await staff.json(teachUrl, { method: "POST", body: "{}" });
+  check("staff signs up to teach", res.status === 200 && res.body.teacher?.id === staffId, JSON.stringify(res.body));
 
-  res = await staff.json("/api/punches", { method: "POST", body: JSON.stringify({ type: "in" }) });
-  check("double clock-in blocked", res.status === 409, `got ${res.status}`);
+  res = await staff.json(teachUrl, { method: "POST", body: JSON.stringify({ teacherId: adminUser._id }) });
+  check("staff cannot assign someone else", res.status === 403, `got ${res.status}`);
 
-  res = await staff.json("/api/punches/status");
-  check("status reports an open shift", res.body.openShift === true, JSON.stringify(res.body));
+  const pastClass = await admin.json("/api/classes", {
+    method: "POST",
+    body: JSON.stringify({ name: "Sparring", date: day(-1), startTime: "10:00", endTime: "11:30", maxCapacity: 10, teacherId: staffId }),
+  });
+  check("admin adds a class with an instructor", pastClass.status === 201, JSON.stringify(pastClass.body));
 
-  res = await staff.json("/api/punches", { method: "POST", body: JSON.stringify({ type: "out" }) });
-  check("staff clocks out", res.status === 201 && res.body.openShift === false, JSON.stringify(res.body));
-
-  const sheet = await staff.json("/api/timesheets");
-  check("timesheet shows one shift", sheet.body.rows?.[0]?.shifts?.length === 1, JSON.stringify(sheet.body));
+  const range = `from=${day(-2)}&to=${day(2)}`;
+  const sheet = await staff.json(`/api/timesheets?${range}`);
+  const mine = sheet.body.rows?.[0];
+  check("hours come from classes taught", mine?.taughtHours === 1.5 && mine?.scheduledHours === 1, JSON.stringify(sheet.body));
 
   res = await staff.json(`/api/timesheets?userId=${adminUser._id}`);
   check("staff cannot read another user's timesheet", res.status === 403, `got ${res.status}`);
 
-  // Admin backdates the clock-in so the shift has real duration, then checks the audit trail.
-  const punches = await admin.json("/api/punches?offset=0");
-  const clockIn = punches.body.punches.find((punch) => punch.type === "in");
-  const backdated = new Date(new Date(clockIn.timestamp).getTime() - 3 * 3600 * 1000).toISOString();
-  res = await admin.json(`/api/punches/${clockIn._id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ timestamp: backdated, reason: "forgot to clock in" }),
-  });
-  check("admin edits a punch", res.status === 200 && res.body.edits.length === 1, JSON.stringify(res.body));
-  check("original timestamp preserved", res.body.originalTimestamp === clockIn.timestamp, JSON.stringify(res.body));
-  check("audit records who and why", res.body.edits[0].reason === "forgot to clock in", JSON.stringify(res.body.edits));
-
-  const sheet2 = await admin.json("/api/timesheets");
-  const staffRow = sheet2.body.rows.find((row) => row.userEmail === "staff@dk.test");
-  check("edited shift is ~3h", staffRow.totalHours >= 2.9 && staffRow.totalHours <= 3.1, JSON.stringify(staffRow));
-  check("edited shift flagged in the UI payload", staffRow.shifts[0].edited === true, JSON.stringify(staffRow.shifts[0]));
-
-  const csv = await admin.fetch("/api/timesheets/export");
+  const csv = await admin.fetch(`/api/timesheets/export?${range}`);
   const csvText = await csv.text();
-  check("CSV export returns a payroll file", csv.status === 200 && csvText.includes("Sam Staff"), csvText.slice(0, 120));
+  check("CSV export lists classes taught", csv.status === 200 && csvText.includes("Sam Staff") && csvText.includes("taught"), csvText.slice(0, 200));
 
   res = await staff.json("/api/timesheets/export");
   check("staff cannot export everyone's timesheet", res.status === 403, `got ${res.status}`);
+
+  res = await staff.json(teachUrl, { method: "DELETE" });
+  check("staff drops a class", res.status === 200 && res.body.teacher === null, JSON.stringify(res.body));
+
+  res = await admin.json(teachUrl, { method: "POST", body: JSON.stringify({ teacherId: staffId }) });
+  check("admin assigns an instructor", res.status === 200 && res.body.teacher?.id === staffId, JSON.stringify(res.body));
 
   console.log("\n[classes + signups]");
   const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);

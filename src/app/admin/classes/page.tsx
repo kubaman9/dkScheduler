@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { api, errorMessage } from "@/lib/client";
 import { formatClockTime } from "@/lib/time";
+import { NewClassForm } from "@/components/NewClassForm";
 
 type AdminClass = {
   _id: string;
@@ -19,7 +20,10 @@ type AdminClass = {
   cancelled: boolean;
   capacityOverridden: boolean;
   source: string;
+  teacher: { id: string; name: string } | null;
 };
+
+type Instructor = { id: string; name: string };
 
 export default function AdminClassesPage() {
   const [classes, setClasses] = useState<AdminClass[]>([]);
@@ -31,6 +35,33 @@ export default function AdminClassesPage() {
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [applySeries, setApplySeries] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [instructors, setInstructors] = useState<Instructor[]>([]);
+
+  useEffect(() => {
+    api<{ instructors: Instructor[] }>("/api/instructors")
+      .then((result) => setInstructors(result.instructors))
+      .catch(() => setInstructors([]));
+  }, []);
+
+  async function assign(item: AdminClass, teacherId: string) {
+    setBusyId(item._id);
+    setNotice("");
+    try {
+      if (teacherId) {
+        await api(`/api/classes/${item._id}/teach`, { method: "POST", json: { teacherId } });
+        setNotice(`Assigned ${instructors.find((i) => i.id === teacherId)?.name ?? "instructor"} to ${item.name}.`);
+      } else {
+        await api(`/api/classes/${item._id}/teach`, { method: "DELETE" });
+        setNotice(`${item.name} has no instructor now.`);
+      }
+      await load();
+      setError("");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusyId(null);
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -99,11 +130,19 @@ export default function AdminClassesPage() {
   return (
     <div className="space-y-4">
       <header>
-        <h2 className="text-lg font-bold">Classes &amp; capacity</h2>
+        <h2 className="text-lg font-bold">Classes</h2>
         <p className="text-sm text-ink-500">
-          Capacity you set here is marked as an override, so the next ZenPlanner sync will not change it back.
+          Add custom classes, assign instructors and set capacity. Changes you make here aren&apos;t undone by the next
+          sync.
         </p>
       </header>
+
+      <NewClassForm
+        onCreated={(name) => {
+          setNotice(`Added ${name} to the schedule.`);
+          void load();
+        }}
+      />
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <input
@@ -130,6 +169,7 @@ export default function AdminClassesPage() {
             <tr>
               <th>Class</th>
               <th>When</th>
+              <th>Instructor</th>
               <th>Booked</th>
               <th>Capacity</th>
               <th>Set capacity</th>
@@ -144,7 +184,7 @@ export default function AdminClassesPage() {
                     {item.name}
                   </Link>
                   <div className="text-xs text-ink-500">
-                    {item.instructor || "—"} · {item.location || "—"} · {item.source}
+                    {item.location || "—"} · {item.source}
                   </div>
                 </td>
                 <td>
@@ -152,6 +192,22 @@ export default function AdminClassesPage() {
                   <div className="text-xs text-ink-500">
                     {formatClockTime(item.startTime)}–{formatClockTime(item.endTime)}
                   </div>
+                </td>
+                <td>
+                  <select
+                    className="select min-w-36 py-1.5"
+                    aria-label={`Instructor for ${item.name}`}
+                    value={item.teacher?.id ?? ""}
+                    disabled={busyId === item._id}
+                    onChange={(event) => assign(item, event.target.value)}
+                  >
+                    <option value="">{item.instructor && !item.teacher ? `${item.instructor} (from sync)` : "Nobody yet"}</option>
+                    {instructors.map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.name}
+                      </option>
+                    ))}
+                  </select>
                 </td>
                 <td>
                   {item.booked}
@@ -206,7 +262,7 @@ export default function AdminClassesPage() {
             ))}
             {!loading && classes.length === 0 ? (
               <tr>
-                <td colSpan={6} className="text-ink-500">
+                <td colSpan={7} className="text-ink-500">
                   No classes in this window. Run a sync from the Sync tab.
                 </td>
               </tr>
