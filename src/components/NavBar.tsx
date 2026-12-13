@@ -8,17 +8,17 @@ import { useState } from "react";
 type NavLink = {
   href: string;
   label: string;
-  roles?: Array<"staff" | "admin">;
+  roles?: Array<"staff" | "admin" | "masters">;
 };
 
 const LINKS: NavLink[] = [
   { href: "/dashboard", label: "Home" },
   { href: "/teach", label: "Classes" },
-  { href: "/timesheet", label: "My hours" },
+  { href: "/timesheet", label: "My hours", roles: ["staff", "admin"] },
   { href: "/admin", label: "Admin", roles: ["admin"] },
 ];
 
-const ROLE_LABEL = { staff: "Instructor", admin: "Admin" } as const;
+const ROLE_LABEL = { staff: "Instructor", admin: "Admin", masters: "Masters Club" } as const;
 
 export function NavBar() {
   const { data: session, status } = useSession();
@@ -26,7 +26,7 @@ export function NavBar() {
   const [open, setOpen] = useState(false);
 
   const role = session?.user?.role;
-  // Every page is for signed-in instructors and admins, so show no links until then.
+  // Every page is for signed-in people, so show no links until then.
   const visible = session?.user
     ? LINKS.filter(
         (link) => !link.roles || (role ? link.roles.includes(role) : false),

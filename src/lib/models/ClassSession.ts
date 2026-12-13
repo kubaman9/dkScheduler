@@ -20,6 +20,8 @@ const ClassSessionSchema = new Schema(
      * from the classes they teach, so there is no separate time clock.
      */
     teacherId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    /** Masters Club members signed up to assist this occurrence. */
+    assistantIds: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [], index: true },
     location: { type: String, default: "", maxlength: 200 },
 
     /** Absolute instant the class starts (UTC). Drives every query. */

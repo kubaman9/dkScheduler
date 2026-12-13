@@ -25,15 +25,19 @@ export default async function HomePage() {
         </div>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-2">
+      <section className="grid gap-4 sm:grid-cols-3">
         {[
           {
             title: "Instructors",
             body: "See which classes need someone, take the ones you'll teach, drop one if plans change, and check your hours for the pay period.",
           },
           {
+            title: "Masters Club",
+            body: "Sign up to assist the classes you'll help out in and see how many you've done toward this month's requirement.",
+          },
+          {
             title: "Admins",
-            body: "Assign instructors, add one-off classes, sync the week from DK's timetable, add staff accounts, and export hours for payroll.",
+            body: "Assign instructors, add one-off classes, sync the week from DK's timetable, add accounts, track Masters Club assists, and export hours for payroll.",
           },
         ].map((card) => (
           <div key={card.title} className="card p-5">

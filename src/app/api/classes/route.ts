@@ -1,4 +1,6 @@
-import { ApiError, handle, jsonOk, objectId, parseBody, parseQuery, requireAdmin, requireStaff } from "@/lib/api";
+import { ApiError, handle, jsonOk, objectId, parseBody, parseQuery, requireAdmin, requireMember } from "@/lib/api";
+import { User } from "@/lib/models/User";
+import { MAX_ASSISTANTS_PER_CLASS } from "@/lib/masters";
 import { dbConnect } from "@/lib/mongodb";
 import { ClassSession } from "@/lib/models/ClassSession";
 import { classCreateSchema, classListQuerySchema } from "@/lib/validation";
@@ -25,14 +27,20 @@ export type ClassListItem = {
   teacher: { id: string; name: string } | null;
   /** True when the signed-in viewer is the one teaching it. */
   teaching: boolean;
+  /** Masters Club members signed up to assist. */
+  assistants: Array<{ id: string; name: string }>;
+  /** True when the signed-in viewer is assisting it. */
+  assisting: boolean;
+  /** Assistant spots left. */
+  assistSpotsLeft: number;
 };
 
 /**
  * GET /api/classes — the schedule, with who teaches each class.
- * Instructors and admins only.
+ * Instructors, admins and Masters Club members.
  */
 export const GET = handle(async (request: Request) => {
-  const viewer = await requireStaff();
+  const viewer = await requireMember();
   await dbConnect();
   const query = parseQuery(request, classListQuerySchema);
   const timeZone = env.gymTimezone;
@@ -57,7 +65,16 @@ export const GET = handle(async (request: Request) => {
   }
 
   const sessions = await ClassSession.find(filter).sort({ startsAt: 1 }).limit(query.limit).lean();
+  const assistantIds = [...new Set(sessions.flatMap((s) => (s.assistantIds ?? []).map(String)))];
+  const assistantUsers = assistantIds.length
+    ? await User.find({ _id: { $in: assistantIds } }).select("name").lean()
+    : [];
+  const assistantNames = new Map(assistantUsers.map((u) => [String(u._id), u.name]));
   const items: ClassListItem[] = sessions.map((session) => {
+    const assistants = (session.assistantIds ?? []).map((id) => ({
+      id: String(id),
+      name: assistantNames.get(String(id)) ?? "Unknown",
+    }));
     return {
       _id: String(session._id),
       name: session.name,
@@ -74,6 +91,9 @@ export const GET = handle(async (request: Request) => {
       source: session.source,
       teacher: session.teacherId ? { id: String(session.teacherId), name: session.instructor ?? "" } : null,
       teaching: Boolean(session.teacherId && String(session.teacherId) === viewer.id),
+      assistants,
+      assisting: assistants.some((a) => a.id === viewer.id),
+      assistSpotsLeft: Math.max(0, MAX_ASSISTANTS_PER_CLASS - assistants.length),
     };
   });
 

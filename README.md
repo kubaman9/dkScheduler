@@ -26,7 +26,7 @@ Built with Next.js 15 (App Router) + TypeScript + Tailwind, NextAuth (credential
 
 ## What it does
 
-**Roles.** `staff` (shown as Instructor: picks up classes, sees own hours) and `admin` (everything). There is no public sign-up: admins add instructor accounts from Admin > Instructors and share the starting password. The first admin comes from `/setup`.
+**Roles.** `staff` (shown as Instructor: picks up classes, sees own hours), `masters` (Masters Club: signs up to assist classes, with a monthly requirement, 2 by default, that admins change on Admin > Masters; not paid by the hour) and `admin` (everything). There is no public sign-up: admins add accounts from Admin > People and share the starting password. The first admin comes from `/setup`.
 
 **Teaching.** There is no time clock. Instructors sign up to teach classes on the Teach page (an atomic claim, so two people can't take the same class), and admins can assign or reassign anyone from the Teach page or the admin Classes page. Admins can also add custom classes, with or without an instructor.
 
@@ -231,12 +231,15 @@ tests/                 unit tests + fixtures + e2e/
 
 | Method & path | Who | Notes |
 | --- | --- | --- |
-| `GET/POST /api/admin/users` | admin | List; add an instructor or admin |
+| `GET/POST /api/admin/users` | admin | List; add an instructor, Masters Club member or admin |
 | `GET/POST /api/bootstrap-admin` | token | First admin only |
-| `GET /api/classes` | staff/admin | Schedule with who teaches and each class's hours |
+| `GET /api/classes` | anyone signed in | Schedule with who teaches, who assists and each class's hours |
 | `POST /api/classes` | admin | Manual one-off class |
 | `GET/PATCH/DELETE /api/classes/:id` | staff / admin | Edit details, cancel, remove an added class |
 | `POST/DELETE /api/classes/:id/teach` | staff/admin | Sign up to teach / drop; admins pass `teacherId` to assign |
+| `POST/DELETE /api/classes/:id/assist` | masters/admin | Assist / stop assisting; admins pass `userId` |
+| `GET /api/masters?offset=` | masters/admin | Assists this month vs the requirement (members see only themselves) |
+| `GET/PATCH /api/admin/settings` | admin | `mastersMonthlyAssists` (0–31) |
 | `GET /api/instructors` | staff/admin | Active instructors for assign menus |
 | `POST /api/admin/sync/website` | admin | Sync from DK's website (`{"dryRun": true}` previews) |
 | `GET /api/timesheets` | staff/admin | Shifts + totals for a pay period |
@@ -254,7 +257,8 @@ Every route validates its input with zod and returns `{ error, details? }` JSON 
 | Collection | Fields |
 | --- | --- |
 | `users` | `name, email (unique), passwordHash, role, phone, active, timestamps` |
-| `classsessions` | `sourceId (unique), source, name, description, instructor, location, startsAt/endsAt, date, startTime, endTime, dayOfWeek, timezone, maxCapacity, sourceCapacity, capacityOverridden, detailsOverridden, waitlistEnabled, cancelled, lastSeenAt, lastSyncedAt, sourceUrl` |
+| `classsessions` | `sourceId (unique), source, name, description, instructor, teacherId, assistantIds[], location, startsAt/endsAt, date, startTime, endTime, dayOfWeek, timezone, maxCapacity, sourceCapacity, capacityOverridden, detailsOverridden, waitlistEnabled, cancelled, lastSeenAt, lastSyncedAt, sourceUrl` |
+| `settings` | `key (unique), value` (holds `mastersMonthlyAssists`) |
 | `synclogs` | `ranAt, finishedAt, durationMs, strategy, trigger, triggeredBy, status, classesFound/Created/Updated/Unchanged, requestCount, warnings[], error` |
 
 ---

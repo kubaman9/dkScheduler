@@ -21,7 +21,7 @@ export const accountSchema = z.object({
   phone: z.string().trim().max(40).optional().default(""),
 });
 
-/** POST /api/admin/users — an admin adds an instructor or another admin. */
+/** POST /api/admin/users — an admin adds an instructor, a Masters Club member or another admin. */
 export const userCreateSchema = accountSchema.extend({
   role: z.enum(USER_ROLES).optional().default("staff"),
 });
@@ -33,6 +33,24 @@ export const bootstrapAdminSchema = accountSchema.extend({
 /** POST /api/classes/:id/teach — staff claim a class; admins may name who teaches. */
 export const teachSchema = z.object({
   teacherId: z.string().min(1).optional(),
+});
+
+/** POST /api/classes/:id/assist — Masters Club members assist; admins may name who. */
+export const assistSchema = z.object({
+  userId: z.string().min(1).optional(),
+});
+
+/** PATCH /api/admin/settings */
+export const settingsUpdateSchema = z.object({
+  mastersMonthlyAssists: z.coerce
+    .number()
+    .int("Use a whole number.")
+    .min(0, "Use 0 or more.")
+    .max(31, "Use 31 or fewer."),
+});
+
+export const mastersQuerySchema = z.object({
+  offset: z.coerce.number().int().min(-24).max(1).optional().default(0),
 });
 
 export const timesheetQuerySchema = z.object({

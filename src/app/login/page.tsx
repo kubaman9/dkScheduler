@@ -15,8 +15,13 @@ const DEMO_LOGINS = [
     email: "staff@demo.example",
   },
   {
+    label: "Masters Club",
+    hint: "assist classes each month",
+    email: "masters@demo.example",
+  },
+  {
     label: "Admin",
-    hint: "assign classes, add instructors, payroll",
+    hint: "assign classes, add people, payroll",
     email: "admin@demo.example",
   },
 ];
@@ -63,7 +68,7 @@ function LoginForm() {
       <header>
         <h1 className="text-2xl font-black">Sign in</h1>
         <p className="text-sm text-ink-500">
-          Instructors and admins sign in here. An admin sets up your account.
+          Instructors, Masters Club members and admins sign in here. An admin sets up your account.
         </p>
       </header>
 

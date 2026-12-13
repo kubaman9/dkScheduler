@@ -1,7 +1,10 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
 
-/** "staff" is shown as Instructor in the app. */
-export const USER_ROLES = ["staff", "admin"] as const;
+/**
+ * "staff" is shown as Instructor, "masters" as Masters Club. Masters Club
+ * members assist classes (a set number each month) and aren't paid by the hour.
+ */
+export const USER_ROLES = ["staff", "admin", "masters"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 const UserSchema = new Schema(

@@ -17,9 +17,12 @@ type AdminClass = {
   cancelled: boolean;
   source: string;
   teacher: { id: string; name: string } | null;
+  assistants: Array<{ id: string; name: string }>;
+  assistSpotsLeft: number;
 };
 
 type Instructor = { id: string; name: string };
+type MastersMember = { _id: string; name: string };
 
 const SOURCE_LABEL: Record<string, string> = {
   website: "from DK's timetable",
@@ -48,11 +51,15 @@ export default function AdminClassesPage() {
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [instructors, setInstructors] = useState<Instructor[]>([]);
+  const [masters, setMasters] = useState<MastersMember[]>([]);
 
   useEffect(() => {
     api<{ instructors: Instructor[] }>("/api/instructors")
       .then((result) => setInstructors(result.instructors))
       .catch(() => setInstructors([]));
+    api<{ users: MastersMember[] }>("/api/admin/users?role=masters&active=true")
+      .then((result) => setMasters(result.users))
+      .catch(() => setMasters([]));
   }, []);
 
   const load = useCallback(async () => {
@@ -114,6 +121,24 @@ export default function AdminClassesPage() {
       item,
       () => api(`/api/classes/${item._id}/teach`, { method: "DELETE" }),
       `${item.name} has no instructor now.`,
+    );
+  }
+
+  function addAssistant(item: AdminClass, userId: string) {
+    if (!userId) return;
+    const name = masters.find((m) => m._id === userId)?.name ?? "them";
+    return run(
+      item,
+      () => api(`/api/classes/${item._id}/assist`, { method: "POST", json: { userId } }),
+      `${name} is assisting ${item.name}.`,
+    );
+  }
+
+  function removeAssistant(item: AdminClass, person: { id: string; name: string }) {
+    return run(
+      item,
+      () => api(`/api/classes/${item._id}/assist?userId=${encodeURIComponent(person.id)}`, { method: "DELETE" }),
+      `${person.name} is no longer assisting ${item.name}.`,
     );
   }
 
@@ -288,6 +313,49 @@ export default function AdminClassesPage() {
                     </button>
                   )}
                 </div>
+                {masters.length > 0 && !item.cancelled ? (
+                  <div className="mt-3 space-y-2">
+                    {item.assistants.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {item.assistants.map((person) => (
+                          <span
+                            key={person.id}
+                            className="inline-flex items-center gap-1 rounded-full bg-sky-50 py-1 pl-3 pr-1 text-sm text-sky-800"
+                          >
+                            {person.name}
+                            <button
+                              type="button"
+                              aria-label={`Remove ${person.name} as assistant`}
+                              className="grid h-6 w-6 place-items-center rounded-full hover:bg-sky-100"
+                              disabled={busyId === item._id}
+                              onClick={() => removeAssistant(item, person)}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {item.assistSpotsLeft > 0 ? (
+                      <select
+                        className="select w-full"
+                        aria-label={`Add a Masters Club assistant to ${item.name}`}
+                        value=""
+                        disabled={busyId === item._id}
+                        onChange={(event) => addAssistant(item, event.target.value)}
+                      >
+                        <option value="">+ Masters Club assistant</option>
+                        {masters
+                          .filter((m) => !item.assistants.some((a) => a.id === m._id))
+                          .map((m) => (
+                            <option key={m._id} value={m._id}>
+                              {m.name}
+                            </option>
+                          ))}
+                      </select>
+                    ) : null}
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

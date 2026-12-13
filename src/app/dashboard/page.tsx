@@ -8,6 +8,7 @@ import { ClassSession } from "@/lib/models/ClassSession";
 import { env } from "@/lib/env";
 import { formatClockTime } from "@/lib/time";
 import { loadTeachingRows, resolvePeriod } from "@/lib/teaching";
+import { getMastersRequirement, loadMastersProgress, monthRange } from "@/lib/masters";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,9 @@ export default async function DashboardPage() {
 
   const isAdmin = session.user.role === "admin";
   await dbConnect();
+  if (session.user.role === "masters") {
+    return <MastersHome userId={session.user.id} firstName={session.user.name?.split(" ")[0] ?? "there"} />;
+  }
 
   // Hours this pay period come from the classes each person teaches.
   const now = new Date();
@@ -24,7 +28,8 @@ export default async function DashboardPage() {
   const period = resolvePeriod({ offset: 0 });
   const weekAhead = new Date(now.getTime() + 7 * 24 * 3600_000);
 
-  const [rows, next, open, teamRows] = await Promise.all([
+  const month = monthRange(now);
+  const [rows, next, open, teamRows, required] = await Promise.all([
     loadTeachingRows(period, [me], now),
     ClassSession.find({
       teacherId: me,
@@ -40,7 +45,11 @@ export default async function DashboardPage() {
       startsAt: { $gte: now, $lt: weekAhead },
     }),
     isAdmin ? loadTeachingRows(period, "all", now) : Promise.resolve([]),
+    getMastersRequirement(),
   ]);
+  const mastersRows = isAdmin ? await loadMastersProgress(month, required, "all", now) : [];
+  const mastersMet = mastersRows.filter((m) => m.met).length;
+  const mastersBehind = mastersRows.filter((m) => !m.onTrack).length;
 
   const taught = rows[0]?.taughtHours ?? 0;
   const scheduled = rows[0]?.scheduledHours ?? 0;
@@ -101,6 +110,39 @@ export default async function DashboardPage() {
           </section>
         ) : null}
 
+        {isAdmin ? (
+          <section className="card p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold">Masters Club</h2>
+              <Link href="/admin/masters" className="text-sm font-semibold text-brand-600">
+                Details
+              </Link>
+            </div>
+            <p className="mt-1 text-sm text-ink-500">
+              {month.label} · {required} assist{required === 1 ? "" : "s"} each
+            </p>
+            <div className="mt-3 grid grid-cols-3 gap-3">
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-ink-500">Members</p>
+                <p className="text-xl font-black">{mastersRows.length}</p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-ink-500">Done</p>
+                <p className="text-xl font-black text-emerald-700">{mastersMet}</p>
+              </div>
+              <div className="rounded-lg bg-slate-50 p-3">
+                <p className="text-xs text-ink-500">Short</p>
+                <p className={`text-xl font-black ${mastersBehind ? "text-amber-700" : ""}`}>{mastersBehind}</p>
+              </div>
+            </div>
+            <p className="mt-3 text-sm text-ink-500">
+              {mastersBehind > 0
+                ? `${mastersBehind} member${mastersBehind === 1 ? " hasn't" : "s haven't"} signed up for enough classes yet.`
+                : "Everyone has met or signed up for this month's assists."}
+            </p>
+          </section>
+        ) : null}
+
         <section className="card p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-bold">Your hours</h2>
@@ -152,6 +194,62 @@ export default async function DashboardPage() {
           </Link>
         </section>
       </div>
+    </div>
+  );
+}
+
+async function MastersHome({ userId, firstName }: { userId: string; firstName: string }) {
+  const now = new Date();
+  const month = monthRange(now);
+  const required = await getMastersRequirement();
+  const [progress] = await loadMastersProgress(month, required, [new Types.ObjectId(userId)], now);
+  const done = progress?.done ?? 0;
+  const upcoming = progress?.upcoming ?? 0;
+  const left = Math.max(0, required - done - upcoming);
+  const pct = required > 0 ? Math.min(100, Math.round((done / required) * 100)) : 100;
+  const next = (progress?.lines ?? []).filter((line) => !line.done).slice(0, 3);
+
+  return (
+    <div className="space-y-6">
+      <header>
+        <h1 className="text-2xl font-black">Hi {firstName}</h1>
+        <p className="text-sm text-ink-500">Masters Club · {month.label}</p>
+      </header>
+      <section className="card p-5">
+        <h2 className="text-lg font-bold">Your assists this month</h2>
+        <p className="mt-2 text-3xl font-black">
+          {done} <span className="text-base font-semibold text-ink-500">of {required} done</span>
+        </p>
+        <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+        </div>
+        <p className="mt-3 text-sm text-ink-500">
+          {upcoming > 0 ? `${upcoming} more signed up. ` : ""}
+          {left > 0
+            ? `Pick ${left} more class${left === 1 ? "" : "es"} to assist before the month ends.`
+            : done >= required
+              ? "You've met this month's requirement."
+              : "You're signed up for enough classes this month."}
+        </p>
+        {next.length > 0 ? (
+          <>
+            <p className="mt-4 text-xs font-semibold uppercase tracking-wide text-ink-500">Coming up</p>
+            <ul className="mt-1 divide-y divide-slate-100">
+              {next.map((line) => (
+                <li key={line.id} className="py-2">
+                  <p className="font-medium leading-tight">{line.name}</p>
+                  <p className="text-sm text-ink-500">
+                    {line.date} · {formatClockTime(line.startTime)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
+        <Link href="/teach" className="btn btn-primary mt-4 w-full justify-center">
+          Pick classes to assist
+        </Link>
+      </section>
     </div>
   );
 }

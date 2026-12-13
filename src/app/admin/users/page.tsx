@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "@/lib/client";
 
-type Role = "staff" | "admin";
+type Role = "staff" | "admin" | "masters";
 
 type AdminUser = {
   _id: string;
@@ -13,11 +13,6 @@ type AdminUser = {
   role: Role;
   active: boolean;
   createdAt: string;
-};
-
-const ROLE_LABEL: Record<Role, string> = {
-  staff: "Instructor",
-  admin: "Admin",
 };
 
 const EMPTY_FORM = {
@@ -90,7 +85,7 @@ export default function AdminUsersPage() {
     try {
       await api("/api/admin/users", { method: "POST", json: form });
       setNotice(
-        `Added ${form.name} as ${ROLE_LABEL[form.role].toLowerCase()}. Share their email and starting password with them.`,
+        `Added ${form.name} as ${form.role === "admin" ? "an admin" : form.role === "staff" ? "an instructor" : "a Masters Club member"}. Share their email and starting password with them.`,
       );
       setForm(EMPTY_FORM);
       setShowForm(false);
@@ -107,9 +102,9 @@ export default function AdminUsersPage() {
     <div className="space-y-4">
       <header className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold">Instructors</h2>
+          <h2 className="text-lg font-bold">People</h2>
           <p className="text-sm text-ink-500">
-            Add instructors, make someone an admin, or turn off an account.
+            Add instructors and Masters Club members, make someone an admin, or turn off an account.
           </p>
         </div>
         <button
@@ -196,6 +191,7 @@ export default function AdminUsersPage() {
               }
             >
               <option value="staff">Instructor</option>
+              <option value="masters">Masters Club</option>
               <option value="admin">Admin</option>
             </select>
           </div>
@@ -225,6 +221,7 @@ export default function AdminUsersPage() {
         >
           <option value="">Everyone</option>
           <option value="staff">Instructors</option>
+          <option value="masters">Masters Club</option>
           <option value="admin">Admins</option>
         </select>
       </div>
@@ -272,6 +269,7 @@ export default function AdminUsersPage() {
                 }
               >
                 <option value="staff">Instructor</option>
+                <option value="masters">Masters Club</option>
                 <option value="admin">Admin</option>
               </select>
               <button

@@ -5,6 +5,7 @@ import { env } from "./env";
 import { ClassSession } from "./models/ClassSession";
 import { User } from "./models/User";
 import { addDaysToDateString, localDateTimeToUtc, localDayOfWeek, toLocalDateString } from "./time";
+import { monthRange } from "./masters";
 
 /**
  * Demo data for the public live demo. Everything here is made up: fake people,
@@ -21,6 +22,9 @@ export const DEMO_ACCOUNTS = [
   { role: "staff", name: "Sam Rivera", email: `staff@${DEMO_EMAIL_DOMAIN}` },
   { role: "staff", name: "Chris Park", email: `staff2@${DEMO_EMAIL_DOMAIN}` },
   { role: "staff", name: "Jordan Lee", email: `staff3@${DEMO_EMAIL_DOMAIN}` },
+  { role: "masters", name: "Alex Novak", email: `masters@${DEMO_EMAIL_DOMAIN}` },
+  { role: "masters", name: "Taylor Brooks", email: `masters2@${DEMO_EMAIL_DOMAIN}` },
+  { role: "masters", name: "Morgan Diaz", email: `masters3@${DEMO_EMAIL_DOMAIN}` },
 ] as const;
 
 type Template = {
@@ -78,6 +82,9 @@ export async function demoDataMissing(now: Date = new Date()): Promise<boolean> 
   await dbConnect();
   const admin = await User.exists({ email: `admin@${DEMO_EMAIL_DOMAIN}` });
   if (!admin) return true;
+  // Older demo data predates the Masters Club role.
+  const masters = await User.exists({ email: `masters@${DEMO_EMAIL_DOMAIN}` });
+  if (!masters) return true;
   // Older demo data had member accounts; the app is now instructors and admins only.
   const oldMember = await User.exists({ email: `member@${DEMO_EMAIL_DOMAIN}` });
   if (oldMember) return true;
@@ -173,6 +180,33 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
       });
     }
   }
+  // --- Masters Club assists ---------------------------------------------------
+  // Alex has met this month's assists, Taylor has one done and one signed up,
+  // and Morgan hasn't signed up for any yet.
+  const thisMonth = monthRange(now);
+  const lastMonth = monthRange(now, -1);
+  const alex = byEmail.get(`masters@${DEMO_EMAIL_DOMAIN}`)!;
+  const taylor = byEmail.get(`masters2@${DEMO_EMAIL_DOMAIN}`)!;
+  const morgan = byEmail.get(`masters3@${DEMO_EMAIL_DOMAIN}`)!;
+  type Doc = (typeof classDocs)[number] & { assistantIds?: unknown[] };
+  const docs = classDocs as Doc[];
+  const inRange = (d: Doc, start: Date, end: Date) => d.startsAt >= start && d.startsAt < end;
+  const pastThisMonth = docs.filter((d) => inRange(d, thisMonth.start, thisMonth.endExclusive) && d.endsAt < now);
+  const laterThisMonth = docs.filter((d) => inRange(d, thisMonth.start, thisMonth.endExclusive) && d.startsAt > now);
+  const pastLastMonth = docs.filter((d) => inRange(d, lastMonth.start, lastMonth.endExclusive));
+  const addAssist = (doc: Doc | undefined, userId: unknown) => {
+    if (!doc) return;
+    doc.assistantIds = [...(doc.assistantIds ?? []), userId];
+  };
+  addAssist(pastThisMonth.at(-1), alex._id);
+  addAssist(pastThisMonth.at(-4), alex._id);
+  addAssist(pastThisMonth.at(-2), taylor._id);
+  addAssist(laterThisMonth[2], taylor._id);
+  addAssist(laterThisMonth[5], alex._id);
+  addAssist(pastLastMonth[0], morgan._id);
+  addAssist(pastLastMonth[1], alex._id);
+  addAssist(pastLastMonth[1], taylor._id);
+
   const classes = await ClassSession.insertMany(classDocs);
 
   const assigned = classes.filter((c) => c.teacherId).length;

@@ -16,13 +16,24 @@ type ClassItem = {
   cancelled: boolean;
   teacher: { id: string; name: string } | null;
   teaching: boolean;
+  assistants: Array<{ id: string; name: string }>;
+  assisting: boolean;
+  assistSpotsLeft: number;
 };
+
+type MyAssists = { label: string; required: number; members: Array<{ done: number; upcoming: number }> };
 
 type Instructor = { id: string; name: string; role: string };
 
 const FILTERS = [
   { key: "open", label: "Needs instructor" },
   { key: "mine", label: "Mine" },
+  { key: "all", label: "All" },
+] as const;
+
+const MASTERS_FILTERS = [
+  { key: "open", label: "Open to assist" },
+  { key: "mine", label: "Assisting" },
   { key: "all", label: "All" },
 ] as const;
 
@@ -35,6 +46,8 @@ type FilterKey = (typeof FILTERS)[number]["key"];
 export function TeachBoard() {
   const { data: session } = useSession();
   const isAdmin = session?.user?.role === "admin";
+  const isMasters = session?.user?.role === "masters";
+  const [myAssists, setMyAssists] = useState<MyAssists | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [instructors, setInstructors] = useState<Instructor[]>([]);
   const [filter, setFilter] = useState<FilterKey>("open");
@@ -56,9 +69,21 @@ export function TeachBoard() {
     }
   }, []);
 
+  const loadAssists = useCallback(async () => {
+    try {
+      setMyAssists(await api<MyAssists>("/api/masters"));
+    } catch {
+      setMyAssists(null);
+    }
+  }, []);
+
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (isMasters) void loadAssists();
+  }, [isMasters, loadAssists]);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -67,26 +92,30 @@ export function TeachBoard() {
       .catch(() => setInstructors([]));
   }, [isAdmin]);
 
+  const isOpen = useCallback(
+    (c: ClassItem) => (isMasters ? !c.assisting && c.assistSpotsLeft > 0 : !c.teacher),
+    [isMasters],
+  );
+  const isMine = useCallback((c: ClassItem) => (isMasters ? c.assisting : c.teaching), [isMasters]);
+
   const counts = useMemo(
     () => ({
-      open: classes.filter((c) => !c.teacher).length,
-      mine: classes.filter((c) => c.teaching).length,
+      open: classes.filter(isOpen).length,
+      mine: classes.filter(isMine).length,
       all: classes.length,
     }),
-    [classes],
+    [classes, isOpen, isMine],
   );
 
   const grouped = useMemo(() => {
-    const shown = classes.filter((c) =>
-      filter === "open" ? !c.teacher : filter === "mine" ? c.teaching : true,
-    );
+    const shown = classes.filter((c) => (filter === "open" ? isOpen(c) : filter === "mine" ? isMine(c) : true));
     const map = new Map<string, ClassItem[]>();
     for (const item of shown) {
       if (!map.has(item.date)) map.set(item.date, []);
       map.get(item.date)!.push(item);
     }
     return [...map.entries()];
-  }, [classes, filter]);
+  }, [classes, filter, isOpen, isMine]);
 
   async function run(item: ClassItem, action: () => Promise<unknown>, message: string) {
     setBusyId(item._id);
@@ -96,6 +125,7 @@ export function TeachBoard() {
       await action();
       setNotice(message);
       await load();
+      if (isMasters) await loadAssists();
     } catch (caught) {
       setError(errorMessage(caught));
       await load();
@@ -110,6 +140,12 @@ export function TeachBoard() {
   const drop = (item: ClassItem) =>
     run(item, () => api(`/api/classes/${item._id}/teach`, { method: "DELETE" }), `${item.name} is open again.`);
 
+  const assist = (item: ClassItem) =>
+    run(item, () => api(`/api/classes/${item._id}/assist`, { method: "POST", json: {} }), `You're assisting ${item.name}.`);
+
+  const stopAssisting = (item: ClassItem) =>
+    run(item, () => api(`/api/classes/${item._id}/assist`, { method: "DELETE" }), `You're no longer assisting ${item.name}.`);
+
   const assign = (item: ClassItem, teacherId: string) => {
     if (!teacherId) return drop(item);
     const name = instructors.find((i) => i.id === teacherId)?.name ?? "them";
@@ -122,8 +158,9 @@ export function TeachBoard() {
 
   return (
     <div className="space-y-4">
+      {isMasters && myAssists ? <AssistProgress data={myAssists} /> : null}
       <div className="flex gap-2 overflow-x-auto pb-1">
-        {FILTERS.map((option) => (
+        {(isMasters ? MASTERS_FILTERS : FILTERS).map((option) => (
           <button
             key={option.key}
             type="button"
@@ -144,9 +181,13 @@ export function TeachBoard() {
       {!loading && grouped.length === 0 ? (
         <div className="card p-6 text-sm text-ink-500">
           {filter === "open"
-            ? "Every class in the next two weeks has an instructor."
+            ? isMasters
+              ? "No classes in the next two weeks have an assistant spot open."
+              : "Every class in the next two weeks has an instructor."
             : filter === "mine"
-              ? "You aren't teaching anything in the next two weeks yet."
+              ? isMasters
+                ? "You aren't assisting anything in the next two weeks yet."
+                : "You aren't teaching anything in the next two weeks yet."
               : "No classes in the next two weeks."}
         </div>
       ) : null}
@@ -172,9 +213,36 @@ export function TeachBoard() {
                         <span className="font-semibold text-amber-700">Needs an instructor</span>
                       )}
                     </p>
+                    {item.assistants.length > 0 ? (
+                      <p className={`text-sm ${item.assisting ? "font-semibold text-emerald-700" : "text-ink-500"}`}>
+                        {assistLine(item, session?.user?.id)}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="shrink-0">
-                    {!item.teacher ? (
+                    {isMasters ? (
+                      item.assisting ? (
+                        <button
+                          type="button"
+                          className="btn btn-ghost"
+                          disabled={busyId === item._id}
+                          onClick={() => stopAssisting(item)}
+                        >
+                          Stop
+                        </button>
+                      ) : item.assistSpotsLeft > 0 ? (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busyId === item._id}
+                          onClick={() => assist(item)}
+                        >
+                          Assist
+                        </button>
+                      ) : (
+                        <span className="text-xs text-ink-500">Full</span>
+                      )
+                    ) : !item.teacher ? (
                       <button
                         type="button"
                         className="btn btn-primary"
@@ -218,6 +286,37 @@ export function TeachBoard() {
           </ul>
         </section>
       ))}
+    </div>
+  );
+}
+
+function assistLine(item: ClassItem, viewerId?: string): string {
+  const others = item.assistants.filter((a) => a.id !== viewerId).map((a) => a.name);
+  if (item.assisting) return others.length ? `You're assisting with ${others.join(", ")}` : "You're assisting";
+  return `Assisting: ${others.join(", ")}`;
+}
+
+function AssistProgress({ data }: { data: MyAssists }) {
+  const me = data.members[0];
+  if (!me) return null;
+  const left = Math.max(0, data.required - me.done - me.upcoming);
+  const pct = data.required > 0 ? Math.min(100, Math.round((me.done / data.required) * 100)) : 100;
+  return (
+    <div className="card p-4">
+      <p className="text-sm font-semibold">
+        {data.label}: {me.done} of {data.required} assisted
+      </p>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
+        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+      </div>
+      <p className="mt-2 text-sm text-ink-500">
+        {me.upcoming > 0 ? `${me.upcoming} more signed up. ` : ""}
+        {left > 0
+          ? `Pick ${left} more class${left === 1 ? "" : "es"} to assist this month.`
+          : me.done >= data.required
+            ? "You've met this month's requirement."
+            : "You're signed up for enough classes this month."}
+      </p>
     </div>
   );
 }

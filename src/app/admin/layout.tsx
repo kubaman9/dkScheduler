@@ -6,7 +6,8 @@ import { authOptions } from "@/lib/auth";
 const TABS = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/classes", label: "Classes" },
-  { href: "/admin/users", label: "Instructors" },
+  { href: "/admin/users", label: "People" },
+  { href: "/admin/masters", label: "Masters" },
   { href: "/admin/timesheets", label: "Hours" },
   { href: "/admin/sync", label: "Sync" },
 ];

@@ -88,6 +88,10 @@ export function isStaff(role?: UserRole | null): boolean {
   return role === "staff" || role === "admin";
 }
 
+export function isMasters(role?: UserRole | null): boolean {
+  return role === "masters";
+}
+
 export function isAdmin(role?: UserRole | null): boolean {
   return role === "admin";
 }

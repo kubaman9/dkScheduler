@@ -18,8 +18,10 @@ const pageMiddleware = withAuth({
       const path = req.nextUrl.pathname;
       if (!token?.id) return false;
       if (path.startsWith("/admin")) return token.role === "admin";
-      // Only instructors (staff) and admins have accounts.
-      return token.role === "staff" || token.role === "admin";
+      const staff = token.role === "staff" || token.role === "admin";
+      // Masters Club members assist classes; hours pages are for instructors and admins.
+      if (path.startsWith("/timesheet")) return staff;
+      return staff || token.role === "masters";
     },
   },
 });

@@ -81,6 +81,8 @@ export async function requireRole(...roles: UserRole[]): Promise<SessionUser> {
 
 export const requireAdmin = () => requireRole("admin");
 export const requireStaff = () => requireRole("staff", "admin");
+/** Anyone with an account: instructors, admins and Masters Club members. */
+export const requireMember = () => requireRole("staff", "admin", "masters");
 
 /** Parse + validate a JSON body, returning 400 with field details on failure. */
 export async function parseBody<T>(request: Request, schema: ZodType<T>): Promise<T> {
