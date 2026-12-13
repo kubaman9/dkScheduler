@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { handle, jsonError, jsonOk } from "@/lib/api";
-import { seedDemoData } from "@/lib/demo";
+import { demoDataMissing, seedDemoData } from "@/lib/demo";
 import { env } from "@/lib/env";
 
 export const dynamic = "force-dynamic";
@@ -19,11 +19,20 @@ function authorized(request: Request): boolean {
 /**
  * GET /api/cron/reset-demo — daily Vercel cron that puts the public demo back
  * to its starting state. Does nothing unless NEXT_PUBLIC_DEMO_MODE is on, and
- * only ever touches records tagged as demo data.
+ * only ever touches records tagged as demo data. Without the cron secret it
+ * will only fill a demo that is empty or out of date.
  */
 export const GET = handle(async (request: Request) => {
-  if (!authorized(request)) return jsonError(401, "Unauthorized.");
   if (!env.demoMode) return jsonError(404, "Demo mode is off.");
-  const result = await seedDemoData();
-  return jsonOk({ status: "reset", ...result });
+  if (authorized(request)) {
+    const result = await seedDemoData();
+    return jsonOk({ status: "reset", ...result });
+  }
+  // Without the cron secret, the only thing allowed is filling an empty demo,
+  // so a fresh deploy can load its sample data. An existing demo is left alone.
+  if (await demoDataMissing()) {
+    const result = await seedDemoData();
+    return jsonOk({ status: "seeded", ...result });
+  }
+  return jsonError(401, "Unauthorized.");
 });

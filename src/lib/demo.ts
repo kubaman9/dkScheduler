@@ -85,6 +85,22 @@ export type DemoSeedResult = {
 };
 
 /** Removes every demo record, then writes a fresh set around today's date. */
+/**
+ * True when the demo has nothing to show: no demo admin account, or no demo
+ * classes left in the coming week (for example after a reset was missed).
+ */
+export async function demoDataMissing(now: Date = new Date()): Promise<boolean> {
+  await dbConnect();
+  const admin = await User.exists({ email: `admin@${DEMO_EMAIL_DOMAIN}` });
+  if (!admin) return true;
+  const weekAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const upcoming = await ClassSession.exists({
+    sourceId: /^demo-/,
+    startsAt: { $gte: now, $lte: weekAhead },
+  });
+  return !upcoming;
+}
+
 export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResult> {
   await dbConnect();
   const tz = env.gymTimezone;
