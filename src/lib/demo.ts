@@ -87,6 +87,9 @@ export async function demoDataMissing(now: Date = new Date()): Promise<boolean> 
     startsAt: { $gte: now, $lte: weekAhead },
   });
   if (!upcoming) return true;
+  // Demo classes stand in for DK's timetable; older demo data marked them as admin-added.
+  const oldManual = await ClassSession.exists({ sourceId: /^demo-/, source: "manual" });
+  if (oldManual) return true;
   // Older demo data predates instructors signing up for classes.
   const taught = await ClassSession.exists({ sourceId: /^demo-/, teacherId: { $ne: null } });
   return !taught;
@@ -149,7 +152,7 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
       const teacher = open ? null : teachers.get(t.instructor) ?? null;
       classDocs.push({
         sourceId: `demo-${date}-${t.start}-${t.name}`,
-        source: "manual" as const,
+        source: "website" as const,
         name: t.name,
         description: t.description,
         instructor: teacher ? teacher.name : "",

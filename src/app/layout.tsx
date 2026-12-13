@@ -5,8 +5,8 @@ import { Providers } from "./providers";
 import { NavBar } from "@/components/NavBar";
 
 export const metadata: Metadata = {
-  title: "DK Fitness Arts — Schedule & Staff Portal",
-  description: "Book classes, manage rosters, and track staff hours for DK Fitness Arts.",
+  title: "DK Fitness Arts — Instructor Hours",
+  description: "Instructor timesheets for DK Fitness Arts, kept by the classes each instructor teaches.",
 };
 
 export const viewport: Viewport = {
