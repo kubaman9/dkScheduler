@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "@/lib/client";
 import { formatClockTime } from "@/lib/time";
 import { NewClassForm } from "@/components/NewClassForm";
@@ -14,26 +13,39 @@ type AdminClass = {
   date: string;
   startTime: string;
   endTime: string;
-  maxCapacity: number;
-  booked: number;
-  waitlisted: number;
+  hours: number;
   cancelled: boolean;
-  capacityOverridden: boolean;
   source: string;
   teacher: { id: string; name: string } | null;
 };
 
 type Instructor = { id: string; name: string };
 
+const SOURCE_LABEL: Record<string, string> = {
+  website: "from DK's timetable",
+  manual: "added by an admin",
+  "zenplanner-api": "from ZenPlanner",
+  "zenplanner-scrape": "from ZenPlanner",
+};
+
+function formatDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US", {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
 export default function AdminClassesPage() {
   const [classes, setClasses] = useState<AdminClass[]>([]);
-  const [days, setDays] = useState(14);
+  const [days, setDays] = useState(7);
   const [search, setSearch] = useState("");
+  const [openOnly, setOpenOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [applySeries, setApplySeries] = useState<Record<string, boolean>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [instructors, setInstructors] = useState<Instructor[]>([]);
 
@@ -43,32 +55,14 @@ export default function AdminClassesPage() {
       .catch(() => setInstructors([]));
   }, []);
 
-  async function assign(item: AdminClass, teacherId: string) {
-    setBusyId(item._id);
-    setNotice("");
-    try {
-      if (teacherId) {
-        await api(`/api/classes/${item._id}/teach`, { method: "POST", json: { teacherId } });
-        setNotice(`Assigned ${instructors.find((i) => i.id === teacherId)?.name ?? "instructor"} to ${item.name}.`);
-      } else {
-        await api(`/api/classes/${item._id}/teach`, { method: "DELETE" });
-        setNotice(`${item.name} has no instructor now.`);
-      }
-      await load();
-      setError("");
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusyId(null);
-    }
-  }
-
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({ days: String(days), limit: "300" });
       if (search.trim()) params.set("search", search.trim());
-      const data = await api<{ classes: AdminClass[] }>(`/api/classes?${params.toString()}`);
+      const data = await api<{ classes: AdminClass[] }>(
+        `/api/classes?${params.toString()}`,
+      );
       setClasses(data.classes);
       setError("");
     } catch (caught) {
@@ -83,28 +77,16 @@ export default function AdminClassesPage() {
     return () => clearTimeout(timer);
   }, [load, search]);
 
-  async function saveCapacity(item: AdminClass) {
-    const raw = draft[item._id];
-    if (raw === undefined || raw === "") return;
-    const maxCapacity = Number(raw);
-    if (!Number.isInteger(maxCapacity) || maxCapacity < 0) {
-      setError("Capacity must be a whole number.");
-      return;
-    }
-
+  async function run(
+    item: AdminClass,
+    action: () => Promise<unknown>,
+    message: string,
+  ) {
     setBusyId(item._id);
     setNotice("");
     try {
-      const result = await api<{ promotedFromWaitlist: number; seriesUpdated: number }>(`/api/classes/${item._id}`, {
-        method: "PATCH",
-        json: { maxCapacity, applyToSeries: Boolean(applySeries[item._id]) },
-      });
-      setNotice(
-        `Capacity for ${item.name} set to ${maxCapacity}` +
-          (result.promotedFromWaitlist ? ` · promoted ${result.promotedFromWaitlist} from the waitlist` : "") +
-          (result.seriesUpdated ? ` · applied to ${result.seriesUpdated} future occurrence(s)` : ""),
-      );
-      setDraft((current) => ({ ...current, [item._id]: "" }));
+      await action();
+      setNotice(message);
       await load();
       setError("");
     } catch (caught) {
@@ -114,26 +96,72 @@ export default function AdminClassesPage() {
     }
   }
 
-  async function toggleCancelled(item: AdminClass) {
-    setBusyId(item._id);
-    try {
-      await api(`/api/classes/${item._id}`, { method: "PATCH", json: { cancelled: !item.cancelled } });
-      await load();
-      setError("");
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setBusyId(null);
+  function assign(item: AdminClass, teacherId: string) {
+    if (teacherId) {
+      const name =
+        instructors.find((i) => i.id === teacherId)?.name ?? "instructor";
+      return run(
+        item,
+        () =>
+          api(`/api/classes/${item._id}/teach`, {
+            method: "POST",
+            json: { teacherId },
+          }),
+        `Assigned ${name} to ${item.name}.`,
+      );
     }
+    return run(
+      item,
+      () => api(`/api/classes/${item._id}/teach`, { method: "DELETE" }),
+      `${item.name} has no instructor now.`,
+    );
   }
+
+  function toggleCancelled(item: AdminClass) {
+    return run(
+      item,
+      () =>
+        api(`/api/classes/${item._id}`, {
+          method: "PATCH",
+          json: { cancelled: !item.cancelled },
+        }),
+      item.cancelled
+        ? `${item.name} is back on the schedule.`
+        : `${item.name} is cancelled. It won't count toward hours.`,
+    );
+  }
+
+  function remove(item: AdminClass) {
+    return run(
+      item,
+      () => api(`/api/classes/${item._id}`, { method: "DELETE" }),
+      `Removed ${item.name}.`,
+    );
+  }
+
+  const visible = openOnly
+    ? classes.filter((item) => !item.teacher && !item.cancelled)
+    : classes;
+  const grouped = useMemo(() => {
+    const map = new Map<string, AdminClass[]>();
+    for (const item of visible) {
+      const list = map.get(item.date) ?? [];
+      list.push(item);
+      map.set(item.date, list);
+    }
+    return [...map.entries()];
+  }, [visible]);
+  const openCount = classes.filter(
+    (item) => !item.teacher && !item.cancelled,
+  ).length;
 
   return (
     <div className="space-y-4">
       <header>
         <h2 className="text-lg font-bold">Classes</h2>
         <p className="text-sm text-ink-500">
-          Add custom classes, assign instructors and set capacity. Changes you make here aren&apos;t undone by the next
-          sync.
+          Assign who teaches each class, add one-off classes, or cancel one.
+          Instructor hours come from these classes.
         </p>
       </header>
 
@@ -151,125 +179,120 @@ export default function AdminClassesPage() {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <select className="select sm:w-48" value={days} onChange={(event) => setDays(Number(event.target.value))}>
+        <select
+          className="select sm:w-44"
+          value={days}
+          onChange={(event) => setDays(Number(event.target.value))}
+        >
           <option value={7}>Next 7 days</option>
           <option value={14}>Next 14 days</option>
           <option value={30}>Next 30 days</option>
-          <option value={60}>Next 60 days</option>
         </select>
       </div>
 
-      {notice ? <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p> : null}
-      {error ? <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-700">{error}</p> : null}
+      <label className="flex items-center gap-2 text-sm text-ink-700">
+        <input
+          type="checkbox"
+          checked={openOnly}
+          onChange={(event) => setOpenOnly(event.target.checked)}
+        />
+        Only classes that need an instructor ({openCount})
+      </label>
+
+      {notice ? (
+        <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-700">
+          {error}
+        </p>
+      ) : null}
       {loading ? <p className="text-sm text-ink-500">Loading…</p> : null}
 
-      <div className="card table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Class</th>
-              <th>When</th>
-              <th>Instructor</th>
-              <th>Booked</th>
-              <th>Capacity</th>
-              <th>Set capacity</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {classes.map((item) => (
-              <tr key={item._id} className={item.cancelled ? "opacity-60" : ""}>
-                <td>
-                  <Link href={`/admin/classes/${item._id}`} className="font-medium underline">
-                    {item.name}
-                  </Link>
-                  <div className="text-xs text-ink-500">
-                    {item.location || "—"} · {item.source}
+      {!loading && visible.length === 0 ? (
+        <p className="card p-4 text-sm text-ink-500">
+          {openOnly
+            ? "Every class in this window has an instructor."
+            : "No classes in this window. Run a sync from the Sync tab."}
+        </p>
+      ) : null}
+
+      {grouped.map(([date, items]) => (
+        <section key={date} className="space-y-2">
+          <h3 className="text-sm font-bold uppercase tracking-wide text-ink-500">
+            {formatDay(date)}
+          </h3>
+          <ul className="space-y-2">
+            {items.map((item) => (
+              <li
+                key={item._id}
+                className={`card p-4 ${item.cancelled ? "opacity-60" : ""}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold leading-tight">
+                      {item.name}
+                      {item.cancelled ? (
+                        <span className="ml-2 badge bg-slate-100 text-ink-500">
+                          cancelled
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="text-sm text-ink-500">
+                      {formatClockTime(item.startTime)} –{" "}
+                      {formatClockTime(item.endTime)} · {item.hours} h
+                    </p>
+                    <p className="text-xs text-ink-500">
+                      {SOURCE_LABEL[item.source] ?? item.source}
+                    </p>
                   </div>
-                </td>
-                <td>
-                  {item.date}
-                  <div className="text-xs text-ink-500">
-                    {formatClockTime(item.startTime)}–{formatClockTime(item.endTime)}
-                  </div>
-                </td>
-                <td>
+                </div>
+                <div className="mt-3 flex items-center gap-2">
                   <select
-                    className="select min-w-36 py-1.5"
+                    className="select flex-1"
                     aria-label={`Instructor for ${item.name}`}
                     value={item.teacher?.id ?? ""}
-                    disabled={busyId === item._id}
+                    disabled={busyId === item._id || item.cancelled}
                     onChange={(event) => assign(item, event.target.value)}
                   >
-                    <option value="">{item.instructor && !item.teacher ? `${item.instructor} (from sync)` : "Nobody yet"}</option>
+                    <option value="">
+                      {item.instructor && !item.teacher
+                        ? `${item.instructor} (from sync)`
+                        : "Needs an instructor"}
+                    </option>
                     {instructors.map((person) => (
                       <option key={person.id} value={person.id}>
                         {person.name}
                       </option>
                     ))}
                   </select>
-                </td>
-                <td>
-                  {item.booked}
-                  {item.waitlisted ? <span className="text-xs text-amber-700"> (+{item.waitlisted} wait)</span> : null}
-                </td>
-                <td>
-                  {item.maxCapacity}
-                  {item.capacityOverridden ? (
-                    <span className="ml-2 badge bg-slate-100 text-ink-500">override</span>
-                  ) : null}
-                </td>
-                <td>
-                  <div className="flex items-center gap-2">
-                    <input
-                      className="input w-20"
-                      inputMode="numeric"
-                      placeholder={String(item.maxCapacity)}
-                      value={draft[item._id] ?? ""}
-                      onChange={(event) => setDraft((current) => ({ ...current, [item._id]: event.target.value }))}
-                    />
+                  {item.source === "manual" ? (
                     <button
                       type="button"
-                      className="btn btn-primary"
+                      className="btn btn-ghost border border-slate-200"
                       disabled={busyId === item._id}
-                      onClick={() => saveCapacity(item)}
+                      onClick={() => remove(item)}
                     >
-                      Save
+                      Remove
                     </button>
-                  </div>
-                  <label className="mt-1 flex items-center gap-1 text-xs text-ink-500">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(applySeries[item._id])}
-                      onChange={(event) =>
-                        setApplySeries((current) => ({ ...current, [item._id]: event.target.checked }))
-                      }
-                    />
-                    apply to future occurrences
-                  </label>
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busyId === item._id}
-                    onClick={() => toggleCancelled(item)}
-                  >
-                    {item.cancelled ? "Restore" : "Cancel"}
-                  </button>
-                </td>
-              </tr>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-ghost border border-slate-200"
+                      disabled={busyId === item._id}
+                      onClick={() => toggleCancelled(item)}
+                    >
+                      {item.cancelled ? "Restore" : "Cancel"}
+                    </button>
+                  )}
+                </div>
+              </li>
             ))}
-            {!loading && classes.length === 0 ? (
-              <tr>
-                <td colSpan={7} className="text-ink-500">
-                  No classes in this window. Run a sync from the Sync tab.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

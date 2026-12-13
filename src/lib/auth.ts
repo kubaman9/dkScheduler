@@ -44,7 +44,7 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user, trigger }) {
       if (user) {
         token.id = user.id;
-        token.role = (user as { role?: UserRole }).role ?? "member";
+        token.role = (user as { role?: UserRole }).role ?? "staff";
         token.roleCheckedAt = Date.now();
         return token;
       }
@@ -77,7 +77,7 @@ export const authOptions: NextAuthOptions = {
       }
       if (session.user) {
         session.user.id = String(token.id);
-        session.user.role = (token.role as UserRole) ?? "member";
+        session.user.role = (token.role as UserRole) ?? "staff";
       }
       return session;
     },

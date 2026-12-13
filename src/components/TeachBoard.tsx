@@ -12,8 +12,7 @@ type ClassItem = {
   startTime: string;
   endTime: string;
   startsAt: string;
-  booked: number;
-  maxCapacity: number;
+  hours: number;
   cancelled: boolean;
   teacher: { id: string; name: string } | null;
   teaching: boolean;
@@ -162,8 +161,7 @@ export function TeachBoard() {
                   <div className="min-w-0">
                     <p className="font-semibold leading-tight">{item.name}</p>
                     <p className="text-sm text-ink-500">
-                      {formatClockTime(item.startTime)} – {formatClockTime(item.endTime)} · {item.booked}/
-                      {item.maxCapacity} booked
+                      {formatClockTime(item.startTime)} – {formatClockTime(item.endTime)} · {item.hours} h
                     </p>
                     <p className="mt-1 text-sm">
                       {item.teacher ? (

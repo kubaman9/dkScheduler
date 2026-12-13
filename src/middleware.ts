@@ -18,10 +18,8 @@ const pageMiddleware = withAuth({
       const path = req.nextUrl.pathname;
       if (!token?.id) return false;
       if (path.startsWith("/admin")) return token.role === "admin";
-      if (path.startsWith("/timesheet") || path.startsWith("/teach")) {
-        return token.role === "staff" || token.role === "admin";
-      }
-      return true;
+      // Only instructors (staff) and admins have accounts.
+      return token.role === "staff" || token.role === "admin";
     },
   },
 });
@@ -53,7 +51,6 @@ export default function middleware(request: NextRequest, event: NextFetchEvent) 
 export const config = {
   matcher: [
     "/dashboard/:path*",
-    "/my-classes/:path*",
     "/timesheet/:path*",
     "/teach/:path*",
     "/admin/:path*",

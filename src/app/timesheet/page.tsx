@@ -9,7 +9,6 @@ export const metadata = { title: "My hours — DK Fitness Arts" };
 export default async function TimesheetPage() {
   const session = await getServerSession(authOptions);
   if (!session?.user) redirect("/login?callbackUrl=/timesheet");
-  if (session.user.role === "member") redirect("/dashboard");
 
   return (
     <div className="space-y-6">

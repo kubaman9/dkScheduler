@@ -10,7 +10,6 @@ const EMPTY = {
   date: "",
   startTime: "17:00",
   endTime: "18:00",
-  maxCapacity: "20",
   teacherId: "",
   location: "",
   description: "",
@@ -46,7 +45,6 @@ export function NewClassForm({ onCreated }: { onCreated: (name: string) => void 
           date: form.date,
           startTime: form.startTime,
           endTime: form.endTime,
-          maxCapacity: Number(form.maxCapacity),
           location: form.location,
           description: form.description,
           ...(form.teacherId ? { teacherId: form.teacherId } : {}),
@@ -91,11 +89,7 @@ export function NewClassForm({ onCreated }: { onCreated: (name: string) => void 
           <input id="nc-end" type="time" className="input" required value={form.endTime} onChange={set("endTime")} />
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className="label" htmlFor="nc-cap">Spots</label>
-          <input id="nc-cap" inputMode="numeric" className="input" required value={form.maxCapacity} onChange={set("maxCapacity")} />
-        </div>
+      <div>
         <div>
           <label className="label" htmlFor="nc-teacher">Instructor</label>
           <select id="nc-teacher" className="select" value={form.teacherId} onChange={set("teacherId")}>

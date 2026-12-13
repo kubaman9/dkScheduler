@@ -1,6 +1,7 @@
-import { handle, jsonOk, parseQuery, requireAdmin } from "@/lib/api";
+import bcrypt from "bcryptjs";
+import { ApiError, handle, jsonOk, parseBody, parseQuery, requireAdmin } from "@/lib/api";
 import { User } from "@/lib/models/User";
-import { userListQuerySchema } from "@/lib/validation";
+import { userCreateSchema, userListQuerySchema } from "@/lib/validation";
 
 /** GET /api/admin/users — user directory with role/active filters. */
 export const GET = handle(async (request: Request) => {
@@ -28,4 +29,27 @@ export const GET = handle(async (request: Request) => {
       createdAt: user.createdAt,
     })),
   });
+});
+
+/**
+ * POST /api/admin/users — add an instructor (or another admin).
+ * There is no public sign-up; admins create every account and share the
+ * starting password with the instructor themselves.
+ */
+export const POST = handle(async (request: Request) => {
+  await requireAdmin();
+  const body = await parseBody(request, userCreateSchema);
+
+  const existing = await User.findOne({ email: body.email }).select("_id").lean();
+  if (existing) throw new ApiError(409, "Someone already has an account with that email.");
+
+  const user = await User.create({
+    name: body.name,
+    email: body.email,
+    phone: body.phone,
+    role: body.role,
+    passwordHash: await bcrypt.hash(body.password, 12),
+  });
+
+  return jsonOk({ _id: String(user._id), name: user.name, email: user.email, role: user.role }, 201);
 });

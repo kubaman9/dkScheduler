@@ -1,16 +1,24 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 
-const DEMO_MODE = ["1", "true", "yes", "on"].includes((process.env.NEXT_PUBLIC_DEMO_MODE ?? "").toLowerCase());
+const DEMO_MODE = ["1", "true", "yes", "on"].includes(
+  (process.env.NEXT_PUBLIC_DEMO_MODE ?? "").toLowerCase(),
+);
 const DEMO_PASSWORD = "demo1234";
 const DEMO_LOGINS = [
-  { label: "Member", hint: "book classes, join a waitlist", email: "member@demo.example" },
-  { label: "Instructor", hint: "pick up classes, see hours", email: "staff@demo.example" },
-  { label: "Admin", hint: "assign instructors, add classes, payroll", email: "admin@demo.example" },
+  {
+    label: "Instructor",
+    hint: "pick up classes, see your hours",
+    email: "staff@demo.example",
+  },
+  {
+    label: "Admin",
+    hint: "assign classes, add instructors, payroll",
+    email: "admin@demo.example",
+  },
 ];
 
 function LoginForm() {
@@ -27,11 +35,18 @@ function LoginForm() {
     setBusy(true);
     setError("");
 
-    const result = await signIn("credentials", { email: emailValue, password: passwordValue, redirect: false, callbackUrl });
+    const result = await signIn("credentials", {
+      email: emailValue,
+      password: passwordValue,
+      redirect: false,
+      callbackUrl,
+    });
     setBusy(false);
 
     if (!result || result.error) {
-      setError("Email or password is incorrect, or the account is deactivated.");
+      setError(
+        "Email or password is incorrect, or the account is deactivated.",
+      );
       return;
     }
     router.push(result.url ?? callbackUrl);
@@ -47,7 +62,9 @@ function LoginForm() {
     <div className="mx-auto max-w-md space-y-6">
       <header>
         <h1 className="text-2xl font-black">Sign in</h1>
-        <p className="text-sm text-ink-500">Members, staff and admins all sign in here.</p>
+        <p className="text-sm text-ink-500">
+          Instructors and admins sign in here. An admin sets up your account.
+        </p>
       </header>
 
       {DEMO_MODE ? (
@@ -55,7 +72,8 @@ function LoginForm() {
           <div>
             <h2 className="font-bold">Try the demo</h2>
             <p className="text-sm text-ink-500">
-              Sample data only. Pick a role to sign in. Everything resets each morning.
+              Sample data only. Pick a role to sign in. Everything resets each
+              morning.
             </p>
           </div>
           <div className="grid gap-2">
@@ -105,17 +123,20 @@ function LoginForm() {
           />
         </div>
 
-        {error ? <p className="text-sm font-medium text-brand-600">{error}</p> : null}
+        {error ? (
+          <p className="text-sm font-medium text-brand-600">{error}</p>
+        ) : null}
 
-        <button type="submit" className="btn btn-primary w-full" disabled={busy}>
+        <button
+          type="submit"
+          className="btn btn-primary w-full"
+          disabled={busy}
+        >
           {busy ? "Signing in…" : "Sign in"}
         </button>
 
         <p className="text-sm text-ink-500">
-          No account yet?{" "}
-          <Link href="/signup" className="font-semibold text-brand-600">
-            Create one
-          </Link>
+          No account yet? Ask a DK admin to add you.
         </p>
       </form>
     </div>

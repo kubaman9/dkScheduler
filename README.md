@@ -1,6 +1,6 @@
 # DK Fitness Arts — Scheduling & Class Management
 
-Full-stack web app for DK Fitness Arts: **staff time tracking**, **class scheduling synced from ZenPlanner**, **member class signup with waitlists**, and an **admin dashboard**.
+Timesheet web app for DK Fitness Arts instructors: **hours kept by the classes each instructor teaches**, **a class schedule synced from DK's timetable**, and an **admin dashboard**. Only instructors and admins have accounts.
 
 Built with Next.js 15 (App Router) + TypeScript + Tailwind, NextAuth (credentials, JWT sessions), and MongoDB Atlas via Mongoose. Designed to deploy to Vercel, including the scheduled sync job.
 
@@ -26,7 +26,7 @@ Built with Next.js 15 (App Router) + TypeScript + Tailwind, NextAuth (credential
 
 ## What it does
 
-**Roles.** `member` (books classes), `staff` (clocks in/out, sees own timesheet), `admin` (everything). Everyone signs up as a member; admins grant `staff`/`admin`.
+**Roles.** `staff` (shown as Instructor: picks up classes, sees own hours) and `admin` (everything). There is no public sign-up: admins add instructor accounts from Admin > Instructors and share the starting password. The first admin comes from `/setup`.
 
 **Teaching.** There is no time clock. Instructors sign up to teach classes on the Teach page (an atomic claim, so two people can't take the same class), and admins can assign or reassign anyone from the Teach page or the admin Classes page. Admins can also add custom classes, with or without an instructor.
 
@@ -36,9 +36,7 @@ Built with Next.js 15 (App Router) + TypeScript + Tailwind, NextAuth (credential
 
 **Class schedule.** Class occurrences are synced from ZenPlanner (partner API when available, otherwise the public calendar — see below), keyed by ZenPlanner's appointment GUID so re-runs update rather than duplicate. Every run writes a `syncLogs` entry with counts, warnings and errors, and the admin UI shows them.
 
-**Signups.** Members browse the schedule, reserve a spot, or join the waitlist when a class is full. Cancelling frees the spot and auto-promotes the longest-waiting member. Capacity is enforced optimistically with a re-check, so two people racing for the last spot don't both get it.
-
-**Admin.** Per-occurrence capacity (optionally applied to all future occurrences of the same class + time), roster view, manual add/remove with a capacity override, user roles and deactivation, timesheet management, and manual sync with logs.
+**Admin.** Assign or reassign instructors, add one-off classes, cancel or restore a class (cancelled classes never count toward hours), add instructor accounts, change roles, turn accounts off, payroll hours with CSV export, and manual sync with logs.
 
 ---
 
@@ -164,7 +162,7 @@ curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron/sync
 
    Vercel calls it hourly with `Authorization: Bearer $CRON_SECRET`. Change the expression to `0 */2 * * *` (or similar) if you want it less often; the Hobby plan allows a limited number of cron invocations, and once a day is plenty if the gym's schedule is stable.
 4. **Deploy**, then create the first admin (CLI against the same Atlas cluster, or `/setup` with `ADMIN_BOOTSTRAP_TOKEN`).
-5. **Run a sync** from Admin → Sync and confirm classes appear on `/schedule`.
+5. **Run a sync** from Admin → Sync and confirm classes appear on Admin → Classes.
 
 Notes: sessions are JWT-based, so no session store is needed on serverless. The Mongo connection is cached on `globalThis` so warm lambdas reuse a pool. The sync route sets `maxDuration = 300`; on Hobby, function duration is capped lower — if a scrape times out, lower `ZENPLANNER_MAX_DETAIL_REQUESTS` or set `ZENPLANNER_FETCH_DETAILS=false`.
 
@@ -177,7 +175,7 @@ Notes: sessions are JWT-based, so no session store is needed on serverless. The 
 3. **Network Access** → Vercel functions have no fixed egress IPs on Hobby/Pro, so allow `0.0.0.0/0` and rely on credentials + TLS, or use Atlas's Vercel integration / private networking on higher tiers.
 4. Copy the connection string into `MONGODB_URI` and append the database name, e.g. `…mongodb.net/dkfitnessarts?retryWrites=true&w=majority`.
 
-Indexes (unique `users.email`, unique `classes.sourceId`, the partial unique index that stops double-booking, and the class query indexes) are declared on the schemas and created automatically on first use.
+Indexes (unique `users.email`, unique `classes.sourceId`, and the class query indexes) are declared on the schemas and created automatically on first use.
 
 ---
 
@@ -197,7 +195,7 @@ npm run test:sync   # upsert behaviour: no duplicates, admin overrides survive a
 npm run build && npm run test:e2e   # drives the real HTTP API end to end
 ```
 
-`npm run test:e2e` boots the production server against an in-memory database and exercises bootstrap and role guards, teaching sign-ups and admin assignment, hours built from classes taught, CSV export permissions, booking, full-class waitlisting, waitlist auto-promotion on cancel, admin capacity override, and the sync's robots.txt refusal.
+`npm run test:e2e` boots the production server against an in-memory database and exercises bootstrap and role guards, teaching sign-ups and admin assignment, hours built from classes taught, CSV export permissions, admin-created accounts (no public sign-up), custom classes, cancel and remove, and the sync's robots.txt refusal.
 
 ---
 
@@ -206,22 +204,21 @@ npm run build && npm run test:e2e   # drives the real HTTP API end to end
 ```
 src/
   app/
-    (pages)            landing, login, signup, setup, schedule, my-classes,
+    (pages)            landing, login, setup, dashboard, teach, timesheet,
                        dashboard, timesheet
-    admin/             overview, classes, classes/[id] (roster), users,
+    admin/             overview, classes, users (instructors),
                        timesheets, sync
     api/               auth, bootstrap-admin, timesheets, classes (+ teach),
-                       signups, admin/*, cron/sync-classes
+                       admin/*, cron/sync-classes
   components/          NavBar, TeachBoard, NewClassForm, ClassBrowser, TimesheetView
   lib/
     api.ts             route helpers: auth guards, validation, error shaping
     auth.ts            NextAuth options (credentials + JWT role claim)
-    bookings.ts        capacity, waitlist and cancellation logic
     mongodb.ts         cached serverless connection
     time.ts            timezone conversions (Intl-based, no deps)
     timesheets.ts      pay periods, shift pairing, CSV
     validation.ts      zod schemas for every route
-    models/            User, ClassSession (with teacherId), Signup, SyncLog
+    models/            User, ClassSession (with teacherId), SyncLog
     zenplanner/        api.ts, scraper.ts, parse.ts, robots.ts, sync.ts
   middleware.ts        edge role gate (redirects pages, JSON-errors API routes)
 scripts/               seed-admin.ts, run-sync.ts
@@ -234,14 +231,11 @@ tests/                 unit tests + fixtures + e2e/
 
 | Method & path | Who | Notes |
 | --- | --- | --- |
-| `POST /api/auth/register` | public | Always creates a `member` |
+| `GET/POST /api/admin/users` | admin | List; add an instructor or admin |
 | `GET/POST /api/bootstrap-admin` | token | First admin only |
-| `GET /api/classes` | public | Live counts, `mySignup` when signed in |
+| `GET /api/classes` | staff/admin | Schedule with who teaches and each class's hours |
 | `POST /api/classes` | admin | Manual one-off class |
-| `GET/PATCH/DELETE /api/classes/:id` | public / admin | Capacity, cancel, `applyToSeries` |
-| `GET /api/classes/:id/roster` | admin | Booked + waitlist with positions |
-| `GET/POST /api/signups` | member | Book self; admin can book others / override |
-| `DELETE /api/signups/:id` | owner or admin | Promotes the waitlist |
+| `GET/PATCH/DELETE /api/classes/:id` | staff / admin | Edit details, cancel, remove an added class |
 | `POST/DELETE /api/classes/:id/teach` | staff/admin | Sign up to teach / drop; admins pass `teacherId` to assign |
 | `GET /api/instructors` | staff/admin | Active instructors for assign menus |
 | `POST /api/admin/sync/website` | admin | Sync from DK's website (`{"dryRun": true}` previews) |
@@ -261,7 +255,6 @@ Every route validates its input with zod and returns `{ error, details? }` JSON 
 | --- | --- |
 | `users` | `name, email (unique), passwordHash, role, phone, active, timestamps` |
 | `classsessions` | `sourceId (unique), source, name, description, instructor, location, startsAt/endsAt, date, startTime, endTime, dayOfWeek, timezone, maxCapacity, sourceCapacity, capacityOverridden, detailsOverridden, waitlistEnabled, cancelled, lastSeenAt, lastSyncedAt, sourceUrl` |
-| `signups` | `classId, userId, status (booked\|waitlisted\|cancelled), overrideCapacity, bookedBy, cancelledAt/By, promotedAt` |
 | `synclogs` | `ranAt, finishedAt, durationMs, strategy, trigger, triggeredBy, status, classesFound/Created/Updated/Unchanged, requestCount, warnings[], error` |
 
 ---
@@ -274,6 +267,6 @@ The brief left three questions open. Here's how the code answers them, and what 
 
 **Why no time clock?** DK pays instructors for the classes they teach, so hours come straight from the classes they sign up for. That removes forgotten punches and edits. If the gym later wants prep time paid, add a per-class buffer in `summarizeTeaching`.
 
-**Should capacity come from ZenPlanner or from admins?** Both, in that order, with admins winning permanently. A synced capacity is used when ZenPlanner reports one, otherwise `DEFAULT_CLASS_CAPACITY`. The moment an admin sets a capacity, the class is flagged `capacityOverridden` and no future sync touches it — the same applies to names and descriptions via `detailsOverridden`. Raising capacity immediately promotes waitlisted members.
+**Do synced classes overwrite admin edits?** No. Once an admin edits a class's name or details it's flagged `detailsOverridden` and no future sync touches it. Capacity fields are still stored from the sync but aren't used now that members don't book.
 
 Out of scope for v1, as specified: payments/billing, native mobile apps, and SMS/email notifications.

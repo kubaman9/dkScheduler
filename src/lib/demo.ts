@@ -1,9 +1,8 @@
 import bcrypt from "bcryptjs";
-import mongoose, { Types } from "mongoose";
+import mongoose from "mongoose";
 import { dbConnect } from "./mongodb";
 import { env } from "./env";
 import { ClassSession } from "./models/ClassSession";
-import { Signup } from "./models/Signup";
 import { User } from "./models/User";
 import { addDaysToDateString, localDateTimeToUtc, localDayOfWeek, toLocalDateString } from "./time";
 
@@ -21,21 +20,8 @@ export const DEMO_ACCOUNTS = [
   { role: "admin", name: "Dana Kim", email: `admin@${DEMO_EMAIL_DOMAIN}` },
   { role: "staff", name: "Sam Rivera", email: `staff@${DEMO_EMAIL_DOMAIN}` },
   { role: "staff", name: "Chris Park", email: `staff2@${DEMO_EMAIL_DOMAIN}` },
-  { role: "member", name: "Alex Chen", email: `member@${DEMO_EMAIL_DOMAIN}` },
+  { role: "staff", name: "Jordan Lee", email: `staff3@${DEMO_EMAIL_DOMAIN}` },
 ] as const;
-
-const EXTRA_MEMBERS = [
-  "Jordan Lee",
-  "Taylor Brooks",
-  "Morgan Patel",
-  "Casey Nguyen",
-  "Riley Johnson",
-  "Avery Garcia",
-  "Quinn Murphy",
-  "Jamie Santos",
-  "Drew Wilson",
-  "Parker Hayes",
-];
 
 type Template = {
   name: string;
@@ -69,8 +55,8 @@ const TIMETABLE: Template[] = [
   { name: "Advanced + Blue-Black Belts", days: [1, 3], start: "18:25", end: "19:20", capacity: 20, instructor: "Dana Kim", location: "Main floor", description: "Advanced curriculum for blue through black belts." },
   { name: "Sparring", days: [2], start: "18:25", end: "19:25", capacity: 16, instructor: "Sam Rivera", location: "Main floor", description: "Controlled sparring for yellow belts and up, ages 7 and up. Gear required." },
   { name: "Sparring", days: [6], start: "11:15", end: "12:15", capacity: 16, instructor: "Sam Rivera", location: "Main floor", description: "Controlled sparring for yellow belts and up, ages 7 and up. Gear required." },
-  { name: "Adult & Teen Kickboxing", days: [2], start: "19:35", end: "20:35", capacity: 15, instructor: "Dana Kim", location: "Main floor", description: "High-energy striking and conditioning for ages 13 and up." },
-  { name: "Adult & Teen Kickboxing", days: [5], start: "19:15", end: "20:15", capacity: 15, instructor: "Dana Kim", location: "Main floor", description: "High-energy striking and conditioning for ages 13 and up." },
+  { name: "Adult & Teen Kickboxing", days: [2], start: "19:35", end: "20:35", capacity: 15, instructor: "Jordan Lee", location: "Main floor", description: "High-energy striking and conditioning for ages 13 and up." },
+  { name: "Adult & Teen Kickboxing", days: [5], start: "19:15", end: "20:15", capacity: 15, instructor: "Jordan Lee", location: "Main floor", description: "High-energy striking and conditioning for ages 13 and up." },
   { name: "Black Belt Club", days: [4], start: "18:45", end: "19:40", capacity: 20, instructor: "Dana Kim", location: "Main floor", description: "All belts in the Black Belt Club program." },
   { name: "Masters Club", days: [4], start: "19:45", end: "20:45", capacity: 8, instructor: "Dana Kim", location: "Main floor", description: "Small-group training for Masters Club students." },
   { name: "Poomsae (Forms)", days: [6], start: "10:20", end: "11:10", capacity: 16, instructor: "Sam Rivera", location: "Main floor", description: "Forms practice for all ranks." },
@@ -79,7 +65,6 @@ const TIMETABLE: Template[] = [
 export type DemoSeedResult = {
   users: number;
   classes: number;
-  signups: number;
   /** Classes with an instructor signed up to teach them. */
   assigned: number;
 };
@@ -93,6 +78,9 @@ export async function demoDataMissing(now: Date = new Date()): Promise<boolean> 
   await dbConnect();
   const admin = await User.exists({ email: `admin@${DEMO_EMAIL_DOMAIN}` });
   if (!admin) return true;
+  // Older demo data had member accounts; the app is now instructors and admins only.
+  const oldMember = await User.exists({ email: `member@${DEMO_EMAIL_DOMAIN}` });
+  if (oldMember) return true;
   const weekAhead = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
   const upcoming = await ClassSession.exists({
     sourceId: /^demo-/,
@@ -117,34 +105,26 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
     { _id: 1 },
   ).lean();
   const oldClassIds = oldClasses.map((c) => c._id);
-  await Signup.deleteMany({ $or: [{ classId: { $in: oldClassIds } }, { userId: { $in: oldUserIds } }] });
-  // Time-clock punches from before hours came from classes.
+  // Member bookings and time-clock punches from earlier versions of the demo.
+  await mongoose.connection
+    .collection("signups")
+    .deleteMany({ $or: [{ classId: { $in: oldClassIds } }, { userId: { $in: oldUserIds } }] });
   await mongoose.connection.collection("punches").deleteMany({ userId: { $in: oldUserIds } });
   await ClassSession.deleteMany({ _id: { $in: oldClassIds } });
   await User.deleteMany({ _id: { $in: oldUserIds } });
 
   // Make sure unique indexes exist before inserting.
-  await Promise.all([User.init(), ClassSession.init(), Signup.init()]);
+  await Promise.all([User.init(), ClassSession.init()]);
 
   // --- users ---------------------------------------------------------------
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
-  const userDocs = [
-    ...DEMO_ACCOUNTS.map((a) => ({ name: a.name, email: a.email, role: a.role, passwordHash, active: true })),
-    ...EXTRA_MEMBERS.map((name) => ({
-      name,
-      email: `${name.toLowerCase().replace(/[^a-z]+/g, ".")}@${DEMO_EMAIL_DOMAIN}`,
-      role: "member" as const,
-      passwordHash,
-      active: true,
-    })),
-  ];
+  const userDocs = DEMO_ACCOUNTS.map((a) => ({ name: a.name, email: a.email, role: a.role, passwordHash, active: true }));
   const users = await User.insertMany(userDocs);
   const byEmail = new Map(users.map((u) => [u.email, u]));
   const admin = byEmail.get(`admin@${DEMO_EMAIL_DOMAIN}`)!;
   const staff = byEmail.get(`staff@${DEMO_EMAIL_DOMAIN}`)!;
   const staff2 = byEmail.get(`staff2@${DEMO_EMAIL_DOMAIN}`)!;
-  const member = byEmail.get(`member@${DEMO_EMAIL_DOMAIN}`)!;
-  const extras = users.filter((u) => u.role === "member" && !u._id.equals(member._id));
+  const staff3 = byEmail.get(`staff3@${DEMO_EMAIL_DOMAIN}`)!;
 
   // --- classes: last 14 days through the next 21 ----------------------------
   // Past classes were taught by the usual instructor, so hours show up. About
@@ -152,6 +132,7 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
   const teachers = new Map([
     ["Sam Rivera", staff],
     ["Chris Park", staff2],
+    ["Jordan Lee", staff3],
     ["Dana Kim", admin],
   ]);
   const today = toLocalDateString(now, tz);
@@ -190,34 +171,7 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
     }
   }
   const classes = await ClassSession.insertMany(classDocs);
-  const upcoming = classes.filter((c) => c.startsAt > now).sort((a, b) => +a.startsAt - +b.startsAt);
-
-  // --- signups ---------------------------------------------------------------
-  const signups: { classId: Types.ObjectId; userId: Types.ObjectId; status: "booked" | "waitlisted"; createdAt: Date }[] = [];
-  let tick = now.getTime() - 3 * 24 * 3600_000;
-  const add = (classId: Types.ObjectId, userId: Types.ObjectId, status: "booked" | "waitlisted") => {
-    tick += 60_000;
-    signups.push({ classId, userId, status, createdAt: new Date(tick) });
-  };
-
-  let shownFull = false;
-  upcoming.forEach((cls, index) => {
-    if (cls.name === "Masters Club" && !shownFull) {
-      // The next Masters Club class is full with a waitlist, to show that flow.
-      shownFull = true;
-      extras.slice(0, cls.maxCapacity).forEach((u) => add(cls._id, u._id, "booked"));
-      extras.slice(cls.maxCapacity, cls.maxCapacity + 2).forEach((u) => add(cls._id, u._id, "waitlisted"));
-      return;
-    }
-    const count = Math.min(cls.maxCapacity - 1, 2 + ((index * 7) % 6));
-    extras.slice(0, count).forEach((u) => add(cls._id, u._id, "booked"));
-  });
-
-  // The demo member already has two classes booked.
-  const memberClasses = upcoming.filter((c) => c.name === "Adult & Teen Kickboxing").slice(0, 2);
-  memberClasses.forEach((c) => add(c._id, member._id, "booked"));
-  await Signup.insertMany(signups);
 
   const assigned = classes.filter((c) => c.teacherId).length;
-  return { users: users.length, classes: classes.length, signups: signups.length, assigned };
+  return { users: users.length, classes: classes.length, assigned };
 }

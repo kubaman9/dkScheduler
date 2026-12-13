@@ -14,14 +14,19 @@ export const passwordSchema = z
   .min(8, "Password must be at least 8 characters.")
   .max(200, "Password is too long.");
 
-export const registerSchema = z.object({
+export const accountSchema = z.object({
   name: z.string().trim().min(1, "Name is required.").max(120),
   email: emailSchema,
   password: passwordSchema,
   phone: z.string().trim().max(40).optional().default(""),
 });
 
-export const bootstrapAdminSchema = registerSchema.extend({
+/** POST /api/admin/users — an admin adds an instructor or another admin. */
+export const userCreateSchema = accountSchema.extend({
+  role: z.enum(USER_ROLES).optional().default("staff"),
+});
+
+export const bootstrapAdminSchema = accountSchema.extend({
   token: z.string().min(1, "Bootstrap token is required."),
 });
 
@@ -56,8 +61,6 @@ export const classCreateSchema = z.object({
   date: z.iso.date(),
   startTime: timeString,
   endTime: timeString,
-  maxCapacity: z.coerce.number().int().min(0).max(1000),
-  waitlistEnabled: z.boolean().optional().default(true),
   /** Optional staff member to teach it. */
   teacherId: z.string().optional(),
 });
@@ -68,22 +71,9 @@ export const classUpdateSchema = z
     description: z.string().trim().max(4000).optional(),
     instructor: z.string().trim().max(120).optional(),
     location: z.string().trim().max(200).optional(),
-    maxCapacity: z.coerce.number().int().min(0).max(1000).optional(),
-    waitlistEnabled: z.boolean().optional(),
     cancelled: z.boolean().optional(),
-    /** Apply the capacity to every future occurrence with the same name+time. */
-    applyToSeries: z.boolean().optional().default(false),
   })
-  .refine((value) => Object.keys(value).some((key) => key !== "applyToSeries"), {
-    message: "Nothing to update.",
-  });
-
-export const signupCreateSchema = z.object({
-  classId: z.string().min(1, "classId is required."),
-  /** Admin-only: book someone else in. */
-  userId: z.string().min(1).optional(),
-  overrideCapacity: z.boolean().optional().default(false),
-});
+  .refine((value) => Object.keys(value).length > 0, { message: "Nothing to update." });
 
 export const userUpdateSchema = z
   .object({

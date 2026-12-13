@@ -2,7 +2,6 @@ import Link from "next/link";
 import { dbConnect } from "@/lib/mongodb";
 import { User } from "@/lib/models/User";
 import { ClassSession } from "@/lib/models/ClassSession";
-import { Signup } from "@/lib/models/Signup";
 import { SyncLog } from "@/lib/models/SyncLog";
 import { env } from "@/lib/env";
 import { formatDateTime } from "@/lib/time";
@@ -14,28 +13,24 @@ export default async function AdminOverviewPage() {
   const now = new Date();
   const weekAhead = new Date(now.getTime() + 7 * 86_400_000);
 
-  const [members, staff, admins, upcomingClasses, weekSignups, lastSync, needInstructor] = await Promise.all([
-    User.countDocuments({ role: "member", active: true }),
+  const [staff, admins, upcomingClasses, lastSync, needInstructor] = await Promise.all([
     User.countDocuments({ role: "staff", active: true }),
     User.countDocuments({ role: "admin", active: true }),
     ClassSession.countDocuments({ startsAt: { $gte: now, $lt: weekAhead }, cancelled: false }),
-    Signup.countDocuments({ status: "booked", createdAt: { $gte: new Date(now.getTime() - 7 * 86_400_000) } }),
     SyncLog.findOne().sort({ ranAt: -1 }).lean(),
     ClassSession.countDocuments({ startsAt: { $gte: now, $lt: weekAhead }, cancelled: false, teacherId: null }),
   ]);
 
   const stats = [
-    { label: "Active members", value: members },
-    { label: "Staff", value: staff },
-    { label: "Admins", value: admins },
-    { label: "Classes next 7 days", value: upcomingClasses },
-    { label: "Bookings last 7 days", value: weekSignups },
-    { label: "Need an instructor (7 days)", value: needInstructor, href: "/teach" },
+    { label: "Need an instructor (7 days)", value: needInstructor, href: "/admin/classes" },
+    { label: "Classes next 7 days", value: upcomingClasses, href: "/admin/classes" },
+    { label: "Instructors", value: staff, href: "/admin/users" },
+    { label: "Admins", value: admins, href: "/admin/users" },
   ];
 
   return (
     <div className="space-y-6">
-      <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {stats.map((stat) => {
           const body = (
             <>

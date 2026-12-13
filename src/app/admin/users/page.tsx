@@ -3,14 +3,29 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "@/lib/client";
 
+type Role = "staff" | "admin";
+
 type AdminUser = {
   _id: string;
   name: string;
   email: string;
   phone: string;
-  role: "member" | "staff" | "admin";
+  role: Role;
   active: boolean;
   createdAt: string;
+};
+
+const ROLE_LABEL: Record<Role, string> = {
+  staff: "Instructor",
+  admin: "Admin",
+};
+
+const EMPTY_FORM = {
+  name: "",
+  email: "",
+  phone: "",
+  password: "",
+  role: "staff" as Role,
 };
 
 export default function AdminUsersPage() {
@@ -19,7 +34,11 @@ export default function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -27,7 +46,9 @@ export default function AdminUsersPage() {
       const params = new URLSearchParams();
       if (search.trim()) params.set("search", search.trim());
       if (roleFilter) params.set("role", roleFilter);
-      const data = await api<{ users: AdminUser[] }>(`/api/admin/users?${params.toString()}`);
+      const data = await api<{ users: AdminUser[] }>(
+        `/api/admin/users?${params.toString()}`,
+      );
       setUsers(data.users);
       setError("");
     } catch (caught) {
@@ -42,10 +63,17 @@ export default function AdminUsersPage() {
     return () => clearTimeout(timer);
   }, [load, search]);
 
-  async function update(user: AdminUser, patch: Partial<Pick<AdminUser, "role" | "active">>) {
+  async function update(
+    user: AdminUser,
+    patch: Partial<Pick<AdminUser, "role" | "active">>,
+  ) {
     setBusyId(user._id);
+    setNotice("");
     try {
-      await api(`/api/admin/users/${user._id}`, { method: "PATCH", json: patch });
+      await api(`/api/admin/users/${user._id}`, {
+        method: "PATCH",
+        json: patch,
+      });
       await load();
       setError("");
     } catch (caught) {
@@ -55,12 +83,133 @@ export default function AdminUsersPage() {
     }
   }
 
+  async function create(event: React.FormEvent) {
+    event.preventDefault();
+    setSaving(true);
+    setNotice("");
+    try {
+      await api("/api/admin/users", { method: "POST", json: form });
+      setNotice(
+        `Added ${form.name} as ${ROLE_LABEL[form.role].toLowerCase()}. Share their email and starting password with them.`,
+      );
+      setForm(EMPTY_FORM);
+      setShowForm(false);
+      await load();
+      setError("");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="space-y-4">
-      <header>
-        <h2 className="text-lg font-bold">Users</h2>
-        <p className="text-sm text-ink-500">Grant staff/admin roles or deactivate an account.</p>
+      <header className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold">Instructors</h2>
+          <p className="text-sm text-ink-500">
+            Add instructors, make someone an admin, or turn off an account.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary shrink-0"
+          onClick={() => setShowForm((value) => !value)}
+        >
+          {showForm ? "Close" : "Add"}
+        </button>
       </header>
+
+      {showForm ? (
+        <form className="card grid gap-3 p-4 sm:grid-cols-2" onSubmit={create}>
+          <div>
+            <label className="label" htmlFor="new-name">
+              Name
+            </label>
+            <input
+              id="new-name"
+              className="input"
+              required
+              value={form.name}
+              onChange={(event) =>
+                setForm({ ...form, name: event.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="new-email">
+              Email
+            </label>
+            <input
+              id="new-email"
+              className="input"
+              type="email"
+              required
+              value={form.email}
+              onChange={(event) =>
+                setForm({ ...form, email: event.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="new-phone">
+              Phone (optional)
+            </label>
+            <input
+              id="new-phone"
+              className="input"
+              type="tel"
+              value={form.phone}
+              onChange={(event) =>
+                setForm({ ...form, phone: event.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="new-password">
+              Starting password
+            </label>
+            <input
+              id="new-password"
+              className="input"
+              type="text"
+              autoComplete="off"
+              minLength={8}
+              required
+              value={form.password}
+              onChange={(event) =>
+                setForm({ ...form, password: event.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label className="label" htmlFor="new-role">
+              Role
+            </label>
+            <select
+              id="new-role"
+              className="select"
+              value={form.role}
+              onChange={(event) =>
+                setForm({ ...form, role: event.target.value as Role })
+              }
+            >
+              <option value="staff">Instructor</option>
+              <option value="admin">Admin</option>
+            </select>
+          </div>
+          <div className="flex items-end">
+            <button
+              type="submit"
+              className="btn btn-primary w-full"
+              disabled={saving}
+            >
+              {saving ? "Adding…" : "Add account"}
+            </button>
+          </div>
+        </form>
+      ) : null}
 
       <div className="flex flex-col gap-3 sm:flex-row">
         <input
@@ -69,74 +218,77 @@ export default function AdminUsersPage() {
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <select className="select sm:w-48" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
-          <option value="">All roles</option>
-          <option value="member">Members</option>
-          <option value="staff">Staff</option>
+        <select
+          className="select sm:w-48"
+          value={roleFilter}
+          onChange={(event) => setRoleFilter(event.target.value)}
+        >
+          <option value="">Everyone</option>
+          <option value="staff">Instructors</option>
           <option value="admin">Admins</option>
         </select>
       </div>
 
-      {error ? <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-700">{error}</p> : null}
+      {notice ? (
+        <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+          {notice}
+        </p>
+      ) : null}
+      {error ? (
+        <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-700">
+          {error}
+        </p>
+      ) : null}
       {loading ? <p className="text-sm text-ink-500">Loading…</p> : null}
 
-      <div className="card table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Role</th>
-              <th>Status</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((user) => (
-              <tr key={user._id}>
-                <td className="font-medium">{user.name}</td>
-                <td className="text-ink-500">{user.email}</td>
-                <td>
-                  <select
-                    className="select w-32"
-                    value={user.role}
-                    disabled={busyId === user._id}
-                    onChange={(event) => update(user, { role: event.target.value as AdminUser["role"] })}
-                  >
-                    <option value="member">member</option>
-                    <option value="staff">staff</option>
-                    <option value="admin">admin</option>
-                  </select>
-                </td>
-                <td>
-                  <span
-                    className={`badge ${user.active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-ink-500"}`}
-                  >
-                    {user.active ? "active" : "deactivated"}
-                  </span>
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    className="btn btn-ghost"
-                    disabled={busyId === user._id}
-                    onClick={() => update(user, { active: !user.active })}
-                  >
-                    {user.active ? "Deactivate" : "Reactivate"}
-                  </button>
-                </td>
-              </tr>
-            ))}
-            {!loading && users.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="text-ink-500">
-                  No users match.
-                </td>
-              </tr>
-            ) : null}
-          </tbody>
-        </table>
-      </div>
+      <ul className="space-y-2">
+        {users.map((user) => (
+          <li
+            key={user._id}
+            className={`card p-4 ${user.active ? "" : "opacity-60"}`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-semibold leading-tight">{user.name}</p>
+                <p className="truncate text-sm text-ink-500">{user.email}</p>
+                {user.phone ? (
+                  <p className="text-sm text-ink-500">{user.phone}</p>
+                ) : null}
+              </div>
+              {!user.active ? (
+                <span className="badge shrink-0 bg-slate-100 text-ink-500">
+                  turned off
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <select
+                className="select flex-1"
+                aria-label={`Role for ${user.name}`}
+                value={user.role}
+                disabled={busyId === user._id}
+                onChange={(event) =>
+                  update(user, { role: event.target.value as Role })
+                }
+              >
+                <option value="staff">Instructor</option>
+                <option value="admin">Admin</option>
+              </select>
+              <button
+                type="button"
+                className="btn btn-ghost border border-slate-200"
+                disabled={busyId === user._id}
+                onClick={() => update(user, { active: !user.active })}
+              >
+                {user.active ? "Turn off" : "Turn on"}
+              </button>
+            </div>
+          </li>
+        ))}
+        {!loading && users.length === 0 ? (
+          <li className="text-sm text-ink-500">No one matches.</li>
+        ) : null}
+      </ul>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
 
-export const USER_ROLES = ["member", "staff", "admin"] as const;
+/** "staff" is shown as Instructor in the app. */
+export const USER_ROLES = ["staff", "admin"] as const;
 export type UserRole = (typeof USER_ROLES)[number];
 
 const UserSchema = new Schema(
@@ -15,7 +16,7 @@ const UserSchema = new Schema(
       maxlength: 200,
     },
     passwordHash: { type: String, required: true, select: false },
-    role: { type: String, enum: USER_ROLES, default: "member", index: true },
+    role: { type: String, enum: USER_ROLES, default: "staff", index: true },
     phone: { type: String, trim: true, maxlength: 40, default: "" },
     active: { type: Boolean, default: true, index: true },
   },

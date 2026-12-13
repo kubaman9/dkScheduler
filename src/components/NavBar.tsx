@@ -5,16 +5,20 @@ import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { useState } from "react";
 
-type NavLink = { href: string; label: string; roles?: Array<"member" | "staff" | "admin"> };
+type NavLink = {
+  href: string;
+  label: string;
+  roles?: Array<"staff" | "admin">;
+};
 
 const LINKS: NavLink[] = [
-  { href: "/schedule", label: "Schedule" },
-  { href: "/my-classes", label: "My classes" },
-  { href: "/dashboard", label: "Dashboard" },
-  { href: "/teach", label: "Teach", roles: ["staff", "admin"] },
-  { href: "/timesheet", label: "Hours", roles: ["staff", "admin"] },
+  { href: "/dashboard", label: "Home" },
+  { href: "/teach", label: "Classes" },
+  { href: "/timesheet", label: "My hours" },
   { href: "/admin", label: "Admin", roles: ["admin"] },
 ];
+
+const ROLE_LABEL = { staff: "Instructor", admin: "Admin" } as const;
 
 export function NavBar() {
   const { data: session, status } = useSession();
@@ -22,16 +26,23 @@ export function NavBar() {
   const [open, setOpen] = useState(false);
 
   const role = session?.user?.role;
-  const visible = LINKS.filter((link) => {
-    if (!link.roles) return true;
-    return role ? link.roles.includes(role) : false;
-  }).filter((link) => (link.href === "/my-classes" || link.href === "/dashboard" ? Boolean(session?.user) : true));
+  // Every page is for signed-in instructors and admins, so show no links until then.
+  const visible = session?.user
+    ? LINKS.filter(
+        (link) => !link.roles || (role ? link.roles.includes(role) : false),
+      )
+    : [];
 
   return (
     <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
-        <Link href="/" className="flex items-center gap-2 font-black tracking-tight">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-sm text-white">DK</span>
+        <Link
+          href="/"
+          className="flex items-center gap-2 font-black tracking-tight"
+        >
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-sm text-white">
+            DK
+          </span>
           <span className="hidden text-sm sm:inline">DK FITNESS ARTS</span>
         </Link>
 
@@ -55,31 +66,32 @@ export function NavBar() {
           {status === "loading" ? null : session?.user ? (
             <>
               <span className="hidden text-xs text-ink-500 sm:inline">
-                {session.user.name} · {role}
+                {session.user.name} · {role ? ROLE_LABEL[role] : ""}
               </span>
-              <button type="button" className="btn btn-ghost" onClick={() => signOut({ callbackUrl: "/" })}>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                onClick={() => signOut({ callbackUrl: "/" })}
+              >
                 Sign out
               </button>
             </>
           ) : (
-            <>
-              <Link href="/login" className="btn btn-ghost">
-                Sign in
-              </Link>
-              <Link href="/signup" className="btn btn-primary hidden sm:inline-flex">
-                Join
-              </Link>
-            </>
+            <Link href="/login" className="btn btn-primary">
+              Sign in
+            </Link>
           )}
-          <button
-            type="button"
-            aria-label="Toggle navigation"
-            aria-expanded={open}
-            className="btn btn-ghost md:hidden"
-            onClick={() => setOpen((value) => !value)}
-          >
-            ☰
-          </button>
+          {visible.length > 0 ? (
+            <button
+              type="button"
+              aria-label="Toggle navigation"
+              aria-expanded={open}
+              className="btn btn-ghost md:hidden"
+              onClick={() => setOpen((value) => !value)}
+            >
+              ☰
+            </button>
+          ) : null}
         </div>
       </div>
 

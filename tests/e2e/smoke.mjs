@@ -127,9 +127,6 @@ async function main() {
 async function run() {
   const admin = new Client();
   const staff = new Client();
-  const m1 = new Client();
-  const m2 = new Client();
-  const m3 = new Client();
   const anon = new Client();
 
   console.log("\n[auth + bootstrap]");
@@ -164,57 +161,56 @@ async function run() {
   });
   check("bootstrap closes once an admin exists", res.status === 409, `got ${res.status}`);
 
-  for (const [client, name, email] of [
-    [staff, "Sam Staff", "staff@dk.test"],
-    [m1, "Mia Member", "m1@dk.test"],
-    [m2, "Max Member", "m2@dk.test"],
-    [m3, "Moe Member", "m3@dk.test"],
-  ]) {
-    const created = await client.json("/api/auth/register", {
-      method: "POST",
-      body: JSON.stringify({ name, email, password: "password123" }),
-    });
-    check(`registered ${email} as member`, created.status === 201 && created.body.role === "member", JSON.stringify(created.body));
-  }
+  const adminSession = await admin.login("owner@dk.test", "password123");
+  check("admin session has admin role", adminSession?.user?.role === "admin", JSON.stringify(adminSession));
 
-  res = await m1.json("/api/auth/register", {
+  console.log("\n[accounts]");
+  res = await anon.json("/api/auth/register", {
     method: "POST",
-    body: JSON.stringify({ name: "Dupe", email: "m1@dk.test", password: "password123" }),
+    body: JSON.stringify({ name: "Walk In", email: "walkin@dk.test", password: "password123" }),
+  });
+  check("there is no public sign-up", res.status === 404 || res.status === 405, `got ${res.status}`);
+
+  res = await admin.json("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify({ name: "Sam Staff", email: "staff@dk.test", password: "password123" }),
+  });
+  check("admin adds an instructor", res.status === 201 && res.body.role === "staff", JSON.stringify(res.body));
+
+  res = await admin.json("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify({ name: "Dupe", email: "staff@dk.test", password: "password123" }),
   });
   check("duplicate email rejected", res.status === 409, `got ${res.status}`);
 
-  res = await m1.json("/api/auth/register", {
+  res = await admin.json("/api/admin/users", {
     method: "POST",
     body: JSON.stringify({ name: "Short", email: "short@dk.test", password: "123" }),
   });
   check("short password rejected with field details", res.status === 400 && Array.isArray(res.body.details), JSON.stringify(res.body));
 
-  const adminSession = await admin.login("owner@dk.test", "password123");
-  check("admin session has admin role", adminSession?.user?.role === "admin", JSON.stringify(adminSession));
-
-  await m1.login("m1@dk.test", "password123");
-  await m2.login("m2@dk.test", "password123");
-  await m3.login("m3@dk.test", "password123");
-
-  console.log("\n[roles]");
-  const users = await admin.json("/api/admin/users?limit=50");
-  const staffUser = users.body.users.find((user) => user.email === "staff@dk.test");
-  res = await admin.json(`/api/admin/users/${staffUser._id}`, {
-    method: "PATCH",
-    body: JSON.stringify({ role: "staff" }),
+  res = await admin.json("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify({ name: "Old Role", email: "member@dk.test", password: "password123", role: "member" }),
   });
-  check("admin promotes a member to staff", res.status === 200 && res.body.role === "staff", JSON.stringify(res.body));
+  check("the member role no longer exists", res.status === 400, `got ${res.status}`);
 
   const staffSession = await staff.login("staff@dk.test", "password123");
-  check("staff session picks up new role", staffSession?.user?.role === "staff", JSON.stringify(staffSession));
+  check("instructor session has staff role", staffSession?.user?.role === "staff", JSON.stringify(staffSession));
 
-  res = await m1.json("/api/admin/users");
-  check("member blocked from admin API", res.status === 403 || res.status === 401, `got ${res.status}`);
+  const users = await admin.json("/api/admin/users?limit=50");
+  const staffUser = users.body.users.find((user) => user.email === "staff@dk.test");
+
+  res = await staff.json("/api/admin/users");
+  check("instructor blocked from admin API", res.status === 403, `got ${res.status}`);
+
+  res = await anon.json("/api/classes");
+  check("signed-out visitors cannot read the schedule", res.status === 401, `got ${res.status}`);
 
   const adminUser = users.body.users.find((user) => user.email === "owner@dk.test");
   res = await admin.json(`/api/admin/users/${adminUser._id}`, {
     method: "PATCH",
-    body: JSON.stringify({ role: "member" }),
+    body: JSON.stringify({ role: "staff" }),
   });
   check("last admin cannot demote themselves", res.status === 409, `got ${res.status} ${JSON.stringify(res.body)}`);
 
@@ -223,13 +219,13 @@ async function run() {
   const staffId = staffUser._id;
   const upcomingClass = await admin.json("/api/classes", {
     method: "POST",
-    body: JSON.stringify({ name: "Forms", date: day(1), startTime: "17:00", endTime: "18:00", maxCapacity: 10 }),
+    body: JSON.stringify({ name: "Forms", date: day(1), startTime: "17:00", endTime: "18:00" }),
   });
   check("admin adds a custom class", upcomingClass.status === 201, JSON.stringify(upcomingClass.body));
   const teachUrl = `/api/classes/${upcomingClass.body._id}/teach`;
 
-  res = await m1.json(teachUrl, { method: "POST", body: "{}" });
-  check("member cannot sign up to teach", res.status === 403 || res.status === 401, `got ${res.status}`);
+  res = await anon.json(teachUrl, { method: "POST", body: "{}" });
+  check("signed-out visitors cannot sign up to teach", res.status === 401, `got ${res.status}`);
 
   res = await staff.json(teachUrl, { method: "POST", body: "{}" });
   check("staff signs up to teach", res.status === 200 && res.body.teacher?.id === staffId, JSON.stringify(res.body));
@@ -239,7 +235,7 @@ async function run() {
 
   const pastClass = await admin.json("/api/classes", {
     method: "POST",
-    body: JSON.stringify({ name: "Sparring", date: day(-1), startTime: "10:00", endTime: "11:30", maxCapacity: 10, teacherId: staffId }),
+    body: JSON.stringify({ name: "Sparring", date: day(-1), startTime: "10:00", endTime: "11:30", teacherId: staffId }),
   });
   check("admin adds a class with an instructor", pastClass.status === 201, JSON.stringify(pastClass.body));
 
@@ -264,88 +260,29 @@ async function run() {
   res = await admin.json(teachUrl, { method: "POST", body: JSON.stringify({ teacherId: staffId }) });
   check("admin assigns an instructor", res.status === 200 && res.body.teacher?.id === staffId, JSON.stringify(res.body));
 
-  console.log("\n[classes + signups]");
-  const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
-  const created = await admin.json("/api/classes", {
-    method: "POST",
-    body: JSON.stringify({
-      name: "Sparring",
-      date: tomorrow,
-      startTime: "18:00",
-      endTime: "19:00",
-      maxCapacity: 2,
-      location: "Studio A",
-    }),
-  });
-  check("admin creates a class", created.status === 201, JSON.stringify(created.body));
-  const classId = created.body._id;
-
+  console.log("\n[custom classes]");
+  const tomorrow = day(1);
   res = await admin.json("/api/classes", {
     method: "POST",
-    body: JSON.stringify({ name: "Bad", date: tomorrow, startTime: "18:00", endTime: "17:00", maxCapacity: 5 }),
+    body: JSON.stringify({ name: "Bad", date: tomorrow, startTime: "18:00", endTime: "17:00" }),
   });
   check("end-before-start rejected", res.status === 400, `got ${res.status}`);
 
-  res = await m1.json("/api/classes", {
+  res = await staff.json("/api/classes", {
     method: "POST",
-    body: JSON.stringify({ name: "Nope", date: tomorrow, startTime: "18:00", endTime: "19:00", maxCapacity: 5 }),
+    body: JSON.stringify({ name: "Nope", date: tomorrow, startTime: "18:00", endTime: "19:00" }),
   });
-  check("member cannot create a class", res.status === 403, `got ${res.status}`);
+  check("instructor cannot create a class", res.status === 403, `got ${res.status}`);
 
-  const listed = await anon.json("/api/classes");
-  check("schedule is publicly browsable", listed.status === 200 && listed.body.classes.length === 1, JSON.stringify(listed.body).slice(0, 200));
+  const listed = await staff.json("/api/classes");
+  const forms = listed.body.classes?.find((item) => item._id === upcomingClass.body._id);
+  check("instructors see the schedule with hours", listed.status === 200 && forms?.hours === 1, JSON.stringify(listed.body).slice(0, 200));
 
-  res = await m1.json("/api/signups", { method: "POST", body: JSON.stringify({ classId }) });
-  check("member 1 books", res.status === 201 && res.body.status === "booked", JSON.stringify(res.body));
+  res = await admin.json(`/api/classes/${upcomingClass.body._id}`, { method: "PATCH", body: JSON.stringify({ cancelled: true }) });
+  check("admin cancels a class", res.status === 200 && res.body.cancelled === true, JSON.stringify(res.body));
 
-  res = await m1.json("/api/signups", { method: "POST", body: JSON.stringify({ classId }) });
-  check("double booking rejected", res.status === 409, `got ${res.status}`);
-
-  res = await m2.json("/api/signups", { method: "POST", body: JSON.stringify({ classId }) });
-  check("member 2 takes the last spot", res.body.status === "booked", JSON.stringify(res.body));
-
-  res = await m3.json("/api/signups", { method: "POST", body: JSON.stringify({ classId }) });
-  const m3Signup = res.body.signupId;
-  check("member 3 waitlisted at #1", res.body.status === "waitlisted" && res.body.position === 1, JSON.stringify(res.body));
-
-  const full = await m3.json("/api/classes");
-  const fullClass = full.body.classes[0];
-  check("class reports full with counts", fullClass.full === true && fullClass.booked === 2 && fullClass.waitlisted === 1, JSON.stringify(fullClass));
-
-  res = await m1.json("/api/signups", { method: "POST", body: JSON.stringify({ classId, overrideCapacity: true }) });
-  check("member cannot override capacity", res.status === 403, `got ${res.status}`);
-
-  // Member 1 cancels -> member 3 should be promoted off the waitlist.
-  const mine = await m1.json("/api/signups");
-  const m1Signup = mine.body.signups[0].signupId;
-  res = await m1.json(`/api/signups/${m1Signup}`, { method: "DELETE" });
-  check("cancelling promotes the next waitlisted member", res.body.promotedFromWaitlist === 1, JSON.stringify(res.body));
-
-  const afterPromotion = await m3.json("/api/signups");
-  check("member 3 is now booked", afterPromotion.body.signups[0]?.status === "booked", JSON.stringify(afterPromotion.body));
-
-  res = await m2.json(`/api/signups/${m3Signup}`, { method: "DELETE" });
-  check("members cannot cancel someone else's spot", res.status === 403, `got ${res.status}`);
-
-  console.log("\n[admin roster + capacity]");
-  const roster = await admin.json(`/api/classes/${classId}/roster`);
-  check("roster lists booked members", roster.body.roster.length === 2, JSON.stringify(roster.body.roster));
-
-  res = await staff.json(`/api/classes/${classId}/roster`);
-  check("staff cannot read a roster", res.status === 403, `got ${res.status}`);
-
-  const m1Id = users.body.users.find((user) => user.email === "m1@dk.test")._id;
-  res = await admin.json("/api/signups", {
-    method: "POST",
-    body: JSON.stringify({ classId, userId: m1Id, overrideCapacity: true }),
-  });
-  check("admin seats a member over capacity", res.status === 201 && res.body.status === "booked", JSON.stringify(res.body));
-
-  res = await admin.json(`/api/classes/${classId}`, { method: "PATCH", body: JSON.stringify({ maxCapacity: 5 }) });
-  check("capacity change marks an override", res.status === 200 && res.body.maxCapacity === 5, JSON.stringify(res.body));
-
-  const afterCapacity = await admin.json(`/api/classes/${classId}/roster`);
-  check("capacity override recorded on the class", afterCapacity.body.class.capacityOverridden === true, JSON.stringify(afterCapacity.body.class));
+  res = await admin.json(`/api/classes/${upcomingClass.body._id}`, { method: "DELETE" });
+  check("admin removes a class they added", res.status === 200 && res.body.deleted === true, JSON.stringify(res.body));
 
   console.log("\n[sync]");
   const syncInfo = await admin.json("/api/admin/sync");
