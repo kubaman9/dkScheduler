@@ -7,10 +7,13 @@ import { addDaysToDateString, localDateTimeToUtc, localDayOfWeek, toLocalDateStr
 import type { NormalizedClass } from "../zenplanner/types";
 import { reconcileMissing, upsertClasses } from "../zenplanner/sync";
 import { parseWeeklySchedule, sameClassName, withEndTimes, type WeeklyEntry } from "./schedule";
+import { SAVED_TIMETABLE, SAVED_TIMETABLE_DATE } from "./saved-timetable";
 
 export type WebsiteSyncResult = {
   status: "success" | "partial" | "failed";
   strategy: "website";
+  /** "live" when the website was read just now, "saved" when it couldn't be and the saved copy was used. */
+  timetable: "live" | "saved";
   /** Distinct class times on the website's weekly timetable. */
   weeklySlots: number;
   /** Occurrences from today through the end of next week. */
@@ -36,6 +39,8 @@ export type WebsiteSyncOptions = {
   dryRun?: boolean;
   now?: Date;
   fetchImpl?: typeof fetch;
+  /** Use the saved copy of the timetable when the website can't be read (default true). */
+  allowSaved?: boolean;
 };
 
 export async function fetchSchedulePage(fetchImpl: typeof fetch = fetch): Promise<string> {
@@ -47,7 +52,12 @@ export async function fetchSchedulePage(fetchImpl: typeof fetch = fetch): Promis
     signal: AbortSignal.timeout(15_000),
     cache: "no-store",
   });
-  if (!response.ok) throw new Error(`The schedule page answered ${response.status}.`);
+  if (!response.ok) {
+    const server = response.headers.get("server");
+    const blocked = response.headers.get("cf-mitigated");
+    const detail = [server ? `server: ${server}` : "", blocked ? `blocked by: ${blocked}` : ""].filter(Boolean).join(", ");
+    throw new Error(`DK's schedule page answered ${response.status}${detail ? ` (${detail})` : ""}.`);
+  }
   return response.text();
 }
 
@@ -98,7 +108,7 @@ export async function runWebsiteSync(options: WebsiteSyncOptions = {}): Promise<
   const startedAt = options.now ?? new Date();
   const timeZone = env.gymTimezone;
   const { from, to } = syncWindow(startedAt, timeZone);
-  const base = { strategy: "website" as const, from, to, created: 0, updated: 0, unchanged: 0, alreadyScheduled: 0, cancelled: 0 };
+  const base = { strategy: "website" as const, timetable: "live" as "live" | "saved", from, to, created: 0, updated: 0, unchanged: 0, alreadyScheduled: 0, cancelled: 0 };
 
   if (!options.dryRun) await dbConnect();
   const log = options.dryRun
@@ -112,18 +122,28 @@ export async function runWebsiteSync(options: WebsiteSyncOptions = {}): Promise<
       });
 
   try {
-    const html = await fetchSchedulePage(options.fetchImpl);
-    const entries = parseWeeklySchedule(html);
-    if (entries.length === 0) {
-      throw new Error("Couldn't find the weekly timetable on the schedule page. Its layout may have changed.");
+    const warnings: string[] = [];
+    let entries: WeeklyEntry[];
+    try {
+      const html = await fetchSchedulePage(options.fetchImpl);
+      entries = parseWeeklySchedule(html);
+      if (entries.length === 0) {
+        throw new Error("Couldn't find the weekly timetable on DK's schedule page. Its layout may have changed.");
+      }
+    } catch (readError) {
+      if (options.allowSaved === false) throw readError;
+      const reason = readError instanceof Error ? readError.message : String(readError);
+      console.warn("[website-sync] using saved timetable:", reason);
+      entries = SAVED_TIMETABLE;
+      base.timetable = "saved";
+      warnings.push(`${reason} Used the timetable saved from the site on ${SAVED_TIMETABLE_DATE} instead.`);
     }
     const occurrences = buildOccurrences(entries, from, to, timeZone, startedAt);
-    const warnings: string[] = [];
 
     if (options.dryRun) {
       return {
         ...base,
-        status: "success",
+        status: warnings.length > 0 ? "partial" : "success",
         weeklySlots: entries.length,
         classesFound: occurrences.length,
         warnings,
@@ -178,7 +198,7 @@ export async function runWebsiteSync(options: WebsiteSyncOptions = {}): Promise<
         classesUnchanged: result.unchanged + alreadyScheduled,
         requestCount: 1,
         warnings: [
-          `${entries.length} weekly class times on the website; ${from} to ${to}.`,
+          `${entries.length} weekly class times (${base.timetable === "saved" ? "saved copy" : "read from the website"}); ${from} to ${to}.`,
           ...(alreadyScheduled > 0 ? [`${alreadyScheduled} were already on the schedule and left as they are.`] : []),
           ...warnings,
         ].slice(0, 50),

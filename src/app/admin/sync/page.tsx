@@ -96,6 +96,8 @@ export default function AdminSyncPage() {
     try {
       const result = await api<{
         status: string;
+        timetable: "live" | "saved";
+        warnings: string[];
         weeklySlots: number;
         classesFound: number;
         created: number;
@@ -106,14 +108,19 @@ export default function AdminSyncPage() {
         error?: string;
         preview?: Array<{ date: string; startTime: string; endTime: string; name: string }>;
       }>("/api/admin/sync/website", { method: "POST", json: { dryRun } });
+      if (result.status === "failed") throw new Error(result.error ?? "The website sync failed.");
+      const where = result.timetable === "saved" ? "the saved timetable" : "the website";
+      const note = result.timetable === "saved" ? ` ${result.warnings[0] ?? ""}` : "";
       if (dryRun) {
         setPreview(result.preview ?? []);
-        setNotice(`The website lists ${result.weeklySlots} weekly class times: ${result.classesFound} classes from ${result.from} to ${result.to}.`);
+        setNotice(
+          `${result.weeklySlots} weekly class times from ${where}: ${result.classesFound} classes from ${result.from} to ${result.to}.${note}`,
+        );
       } else {
         setPreview(null);
         setNotice(
-          `Synced ${result.classesFound} classes from the website (${result.from} to ${result.to}): ${result.created} added, ` +
-            `${result.updated} updated, ${result.alreadyScheduled} already on the schedule.`,
+          `Synced ${result.classesFound} classes from ${where} (${result.from} to ${result.to}): ${result.created} added, ` +
+            `${result.updated} updated, ${result.alreadyScheduled} already on the schedule.${note}`,
         );
         await load();
       }

@@ -51,3 +51,25 @@ test("loose name match lines website names up with the schedule", () => {
   assert.ok(sameClassName("Advanced + Blue-Black Belts", "Advanced + Blue–Black Belts"));
   assert.ok(!sameClassName("Sparring", "Poomsae (Forms)"));
 });
+
+test("the saved timetable matches the live page's class times", async () => {
+  const { SAVED_TIMETABLE } = await import("../src/lib/website/saved-timetable.ts");
+  const live = parseWeeklySchedule(html).map((e) => `${e.dayOfWeek} ${e.startTime}`).sort();
+  const saved = SAVED_TIMETABLE.map((e) => `${e.dayOfWeek} ${e.startTime}`).sort();
+  assert.deepEqual(saved, live);
+});
+
+test("falls back to the saved timetable when DK's site refuses", async () => {
+  const { runWebsiteSync } = await import("../src/lib/website/sync.ts");
+  const refused = (async () =>
+    new Response("Forbidden", { status: 403, headers: { server: "cloudflare" } })) as unknown as typeof fetch;
+  const result = await runWebsiteSync({ dryRun: true, fetchImpl: refused, now: new Date("2026-12-14T15:00:00Z") });
+  assert.equal(result.status, "partial");
+  assert.equal(result.timetable, "saved");
+  assert.equal(result.weeklySlots, 22);
+  assert.ok(result.classesFound > 0);
+  assert.match(result.warnings[0], /403 \(server: cloudflare\)/);
+
+  const strict = await runWebsiteSync({ dryRun: true, fetchImpl: refused, allowSaved: false });
+  assert.equal(strict.status, "failed");
+});

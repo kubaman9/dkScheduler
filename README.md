@@ -32,7 +32,7 @@ Built with Next.js 15 (App Router) + TypeScript + Tailwind, NextAuth (credential
 
 **Hours.** Hours come from the classes each instructor is signed up to teach: classes that have ended count as taught, the rest as scheduled. Staff see their own pay periods; admins see everyone's and can export a payroll CSV (one line per class taught).
 
-**Website sync.** Admin > Sync > "Sync from DK website" reads the weekly timetable on dkfitnessarts.com/schedule (allowed by its robots.txt) and adds this week's and next week's classes. It also runs with the daily cron. The site lists only start times, so end times and capacities come from per-program defaults. Classes already on the schedule at the same time are left alone.
+**Website sync.** Admin > Sync > "Sync from DK website" reads the weekly timetable on dkfitnessarts.com/schedule (allowed by its robots.txt) and adds this week's and next week's classes. It also runs with the daily cron. The site lists only start times, so end times and capacities come from per-program defaults. Classes already on the schedule at the same time are left alone. If the site refuses the request (it currently answers 403 to Vercel's servers), the sync uses a saved copy of the timetable (`src/lib/website/saved-timetable.ts`, read Dec 12, 2026) and says so in the run's warnings. It doesn't disguise itself to get past the refusal; ask the site's owner to allow it if you want live reads.
 
 **Class schedule.** Class occurrences are synced from ZenPlanner (partner API when available, otherwise the public calendar — see below), keyed by ZenPlanner's appointment GUID so re-runs update rather than duplicate. Every run writes a `syncLogs` entry with counts, warnings and errors, and the admin UI shows them.
 
