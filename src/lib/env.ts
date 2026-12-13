@@ -43,6 +43,10 @@ export const env = {
     const value = str("PAY_PERIOD_TYPE", "biweekly").toLowerCase();
     return value === "weekly" || value === "semimonthly" ? value : "biweekly";
   },
+  /** Public live demo: shows demo sign-in buttons and allows the daily demo reset. */
+  get demoMode() {
+    return bool("NEXT_PUBLIC_DEMO_MODE", false);
+  },
   get payPeriodAnchor() {
     return str("PAY_PERIOD_ANCHOR", "2024-01-01");
   },

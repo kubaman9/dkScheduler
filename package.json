@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types --import ./tools/register.mjs tests/*.test.ts",
     "seed:admin": "node --experimental-strip-types --import ./tools/register.mjs scripts/seed-admin.ts",
+    "seed:demo": "node --experimental-strip-types --import ./tools/register.mjs scripts/seed-demo.ts",
     "sync:classes": "node --experimental-strip-types --import ./tools/register.mjs scripts/run-sync.ts",
     "test:e2e": "node tests/e2e/smoke.mjs",
     "test:sync": "node --test --experimental-strip-types --import ./tools/register.mjs tests/e2e/sync-upsert.test.ts"

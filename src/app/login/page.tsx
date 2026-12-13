@@ -5,6 +5,14 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
 
+const DEMO_MODE = ["1", "true", "yes", "on"].includes((process.env.NEXT_PUBLIC_DEMO_MODE ?? "").toLowerCase());
+const DEMO_PASSWORD = "demo1234";
+const DEMO_LOGINS = [
+  { label: "Member", hint: "book classes, join a waitlist", email: "member@demo.example" },
+  { label: "Instructor", hint: "clock in/out, timesheet", email: "staff@demo.example" },
+  { label: "Admin", hint: "rosters, capacity, payroll", email: "admin@demo.example" },
+];
+
 function LoginForm() {
   const router = useRouter();
   const params = useSearchParams();
@@ -15,12 +23,11 @@ function LoginForm() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  async function submit(event: React.FormEvent) {
-    event.preventDefault();
+  async function signInWith(emailValue: string, passwordValue: string) {
     setBusy(true);
     setError("");
 
-    const result = await signIn("credentials", { email, password, redirect: false, callbackUrl });
+    const result = await signIn("credentials", { email: emailValue, password: passwordValue, redirect: false, callbackUrl });
     setBusy(false);
 
     if (!result || result.error) {
@@ -31,12 +38,42 @@ function LoginForm() {
     router.refresh();
   }
 
+  async function submit(event: React.FormEvent) {
+    event.preventDefault();
+    await signInWith(email, password);
+  }
+
   return (
     <div className="mx-auto max-w-md space-y-6">
       <header>
         <h1 className="text-2xl font-black">Sign in</h1>
         <p className="text-sm text-ink-500">Members, staff and admins all sign in here.</p>
       </header>
+
+      {DEMO_MODE ? (
+        <section className="card space-y-3 p-5">
+          <div>
+            <h2 className="font-bold">Try the demo</h2>
+            <p className="text-sm text-ink-500">
+              Sample data only. Pick a role to sign in. Everything resets each morning.
+            </p>
+          </div>
+          <div className="grid gap-2">
+            {DEMO_LOGINS.map((demo) => (
+              <button
+                key={demo.email}
+                type="button"
+                className="btn btn-ghost w-full justify-between border border-slate-200 text-left"
+                disabled={busy}
+                onClick={() => signInWith(demo.email, DEMO_PASSWORD)}
+              >
+                <span className="font-semibold">{demo.label}</span>
+                <span className="text-xs text-ink-500">{demo.hint}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <form className="card space-y-4 p-5" onSubmit={submit}>
         <div>
