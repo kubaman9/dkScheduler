@@ -86,10 +86,10 @@ export function buildHoursReport(
 
   const entries = [...byTeacher.entries()]
     .map(([id, acc]) => ({ person: people.get(id), acc }))
-    .sort((a, b) => (a.person?.name ?? "").localeCompare(b.person?.name ?? ""));
+    .sort((a, b) => (a.person?.name ?? "~").localeCompare(b.person?.name ?? "~"));
 
   const rows: ReportCell[][] = entries.map(({ person, acc }) => [
-    person?.name ?? "Unknown",
+    person?.name ?? "Removed account",
     person?.email ?? "",
     acc.taught,
     fmtHours(acc.taughtHours),

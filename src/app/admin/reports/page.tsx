@@ -105,7 +105,7 @@ export default function AdminReportsPage() {
 
         <div>
           <p className="label">Dates</p>
-          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+          <div className="-mx-4 flex gap-2 overflow-x-auto no-scrollbar px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
             {PRESETS.map((option) => (
               <button
                 key={option.key}

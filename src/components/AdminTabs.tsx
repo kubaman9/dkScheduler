@@ -17,7 +17,7 @@ const TABS = [
 export function AdminTabs() {
   const pathname = usePathname();
   return (
-    <nav className="-mx-4 mt-3 flex gap-1 overflow-x-auto border-b border-slate-200 px-4 pb-2 print:hidden sm:mx-0 sm:px-0">
+    <nav className="-mx-4 mt-3 flex gap-1 overflow-x-auto no-scrollbar border-b border-slate-200 px-4 pb-2 print:hidden sm:mx-0 sm:px-0">
       {TABS.map((tab) => {
         const active = tab.href === "/admin" ? pathname === "/admin" : pathname.startsWith(tab.href);
         return (

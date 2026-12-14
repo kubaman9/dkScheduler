@@ -121,6 +121,9 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
     .deleteMany({ $or: [{ classId: { $in: oldClassIds } }, { userId: { $in: oldUserIds } }] });
   await mongoose.connection.collection("punches").deleteMany({ userId: { $in: oldUserIds } });
   await ClassSession.deleteMany({ _id: { $in: oldClassIds } });
+  // Classes an admin added by hand survive the reset: unhook them from the old demo people.
+  await ClassSession.updateMany({ teacherId: { $in: oldUserIds } }, { $set: { teacherId: null } });
+  await ClassSession.updateMany({ assistantIds: { $in: oldUserIds } }, { $pull: { assistantIds: { $in: oldUserIds } } });
   await User.deleteMany({ _id: { $in: oldUserIds } });
 
   // Make sure unique indexes exist before inserting.
