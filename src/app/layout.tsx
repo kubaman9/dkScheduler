@@ -22,13 +22,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen antialiased">
         <Providers>
           {demoMode ? (
-            <div className="bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900">
+            <div className="bg-brand-100 px-4 py-2 text-center text-xs font-medium text-brand-800 print:hidden">
               Live demo with sample data. <Link href="/login" className="underline">Sign in as a demo user</Link>
             </div>
           ) : null}
           <NavBar />
           <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:py-10">{children}</main>
-          <footer className="mx-auto w-full max-w-6xl px-4 pb-10 text-xs text-ink-500 sm:px-6">
+          <footer className="print:hidden mx-auto w-full max-w-6xl px-4 pb-10 text-xs text-ink-500 sm:px-6">
             {demoMode
               ? "DK Fitness Arts demo · sample timetable and people, not real gym data."
               : "DK Fitness Arts · class times are synced from the gym\u2019s ZenPlanner calendar."}

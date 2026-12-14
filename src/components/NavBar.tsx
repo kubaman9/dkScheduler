@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import { useState } from "react";
+import { ROLE_LABEL } from "./ui";
 
 type NavLink = {
   href: string;
@@ -18,7 +19,6 @@ const LINKS: NavLink[] = [
   { href: "/admin", label: "Admin", roles: ["admin"] },
 ];
 
-const ROLE_LABEL = { staff: "Instructor", admin: "Admin", masters: "Masters Club" } as const;
 
 export function NavBar() {
   const { data: session, status } = useSession();
@@ -34,13 +34,13 @@ export function NavBar() {
     : [];
 
   return (
-    <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
+    <header className="sticky top-0 z-20 bg-navy-900 text-white shadow-sm print:hidden">
       <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
         <Link
           href="/"
           className="flex items-center gap-2 font-black tracking-tight"
         >
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-600 text-sm text-white">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-500 text-sm text-white">
             DK
           </span>
           <span className="hidden text-sm sm:inline">DK FITNESS ARTS</span>
@@ -53,8 +53,8 @@ export function NavBar() {
               href={link.href}
               className={`rounded-md px-3 py-2 text-sm font-medium transition ${
                 pathname === link.href || pathname.startsWith(`${link.href}/`)
-                  ? "bg-slate-100 text-ink-900"
-                  : "text-ink-700 hover:bg-slate-50"
+                  ? "bg-white/15 text-white"
+                  : "text-navy-100 hover:bg-white/10"
               }`}
             >
               {link.label}
@@ -65,12 +65,12 @@ export function NavBar() {
         <div className="flex items-center gap-2">
           {status === "loading" ? null : session?.user ? (
             <>
-              <span className="hidden text-xs text-ink-500 sm:inline">
+              <span className="hidden text-xs text-navy-100 sm:inline">
                 {session.user.name} · {role ? ROLE_LABEL[role] : ""}
               </span>
               <button
                 type="button"
-                className="btn btn-ghost"
+                className="btn btn-on-dark"
                 onClick={() => signOut({ callbackUrl: "/" })}
               >
                 Sign out
@@ -86,7 +86,7 @@ export function NavBar() {
               type="button"
               aria-label="Toggle navigation"
               aria-expanded={open}
-              className="btn btn-ghost md:hidden"
+              className="btn btn-on-dark md:hidden"
               onClick={() => setOpen((value) => !value)}
             >
               ☰
@@ -96,13 +96,17 @@ export function NavBar() {
       </div>
 
       {open ? (
-        <nav className="border-t border-slate-200 bg-white px-4 py-2 md:hidden">
+        <nav className="border-t border-white/10 bg-navy-900 px-4 py-2 md:hidden">
           {visible.map((link) => (
             <Link
               key={link.href}
               href={link.href}
               onClick={() => setOpen(false)}
-              className="block rounded-md px-3 py-2 text-sm font-medium text-ink-700 hover:bg-slate-50"
+              className={`block rounded-md px-3 py-2.5 text-sm font-semibold ${
+                pathname === link.href || pathname.startsWith(`${link.href}/`)
+                  ? "bg-white/15 text-white"
+                  : "text-navy-100 hover:bg-white/10"
+              }`}
             >
               {link.label}
             </Link>

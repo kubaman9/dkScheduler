@@ -10,7 +10,7 @@ export default async function HomePage() {
   return (
     <div className="space-y-8">
       <section className="card overflow-hidden">
-        <div className="bg-ink-900 px-6 py-10 text-white sm:px-10">
+        <div className="bg-navy-900 px-6 py-10 text-white sm:px-10">
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-500">DK Fitness Arts · Staff</p>
           <h1 className="mt-3 text-3xl font-black leading-tight sm:text-4xl">Instructor hours, kept by the classes you teach.</h1>
           <p className="mt-3 max-w-2xl text-sm text-slate-300">
@@ -37,7 +37,7 @@ export default async function HomePage() {
           },
           {
             title: "Admins",
-            body: "Assign instructors, add one-off classes, sync the week from DK's timetable, add accounts, track Masters Club assists, and export hours for payroll.",
+            body: "Assign instructors, add one-off classes, sync the week from DK's timetable, add accounts, track Masters Club assists, and run reports on hours for any dates.",
           },
         ].map((card) => (
           <div key={card.title} className="card p-5">

@@ -244,6 +244,7 @@ tests/                 unit tests + fixtures + e2e/
 | `POST /api/admin/sync/website` | admin | Sync from DK's website (`{"dryRun": true}` previews) |
 | `GET /api/timesheets` | staff/admin | Shifts + totals for a pay period |
 | `GET /api/timesheets/export` | admin | Payroll CSV |
+| `GET /api/admin/reports?type=hours\|classes\|masters&preset=pay\|lastpay\|month\|lastmonth\|custom[&from&to][&format=csv]` | admin | Reports as JSON or CSV (custom ranges up to 366 days) |
 | `GET/PATCH /api/admin/users…` | admin | Roles, deactivation |
 | `GET/POST /api/admin/sync` | admin | Config + logs / run now |
 | `GET /api/cron/sync-classes` | cron secret | Vercel cron entry point |

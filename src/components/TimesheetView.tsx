@@ -39,7 +39,7 @@ type Props = {
 
 const STATUS_STYLE: Record<TimesheetLine["status"], string> = {
   taught: "bg-emerald-100 text-emerald-800",
-  "in progress": "bg-sky-100 text-sky-800",
+  "in progress": "bg-navy-100 text-navy-800",
   upcoming: "bg-slate-100 text-ink-700",
 };
 
@@ -81,7 +81,7 @@ export function TimesheetView({ admin = false }: Props) {
             →
           </button>
           {offset !== 0 ? (
-            <button type="button" className="text-xs font-semibold text-brand-600" onClick={() => setOffset(0)}>
+            <button type="button" className="text-xs font-semibold text-brand-700" onClick={() => setOffset(0)}>
               This period
             </button>
           ) : null}

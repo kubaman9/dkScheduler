@@ -50,10 +50,25 @@ export default async function AdminOverviewPage() {
         })}
       </section>
 
+      <Link
+        href="/admin/reports"
+        className="flex items-center justify-between gap-3 rounded-2xl bg-navy-900 p-4 text-white hover:bg-navy-800"
+      >
+        <span>
+          <span className="block font-bold">Reports</span>
+          <span className="block text-sm text-navy-100">
+            Hours per instructor, class coverage and Masters Club assists for any dates. Download as CSV or print.
+          </span>
+        </span>
+        <span aria-hidden className="text-2xl text-brand-500">
+          ›
+        </span>
+      </Link>
+
       <section className="card p-5">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold">Schedule sync</h2>
-          <Link href="/admin/sync" className="text-sm font-semibold text-brand-600">
+          <Link href="/admin/sync" className="text-sm font-semibold text-brand-700">
             Manage
           </Link>
         </div>

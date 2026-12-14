@@ -129,7 +129,7 @@ function LoginForm() {
         </div>
 
         {error ? (
-          <p className="text-sm font-medium text-brand-600">{error}</p>
+          <p className="text-sm font-medium text-brand-700">{error}</p>
         ) : null}
 
         <button

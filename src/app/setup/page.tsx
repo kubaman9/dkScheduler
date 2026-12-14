@@ -98,7 +98,7 @@ export default function SetupPage() {
             <p className="mt-1 text-xs text-ink-500">Must match ADMIN_BOOTSTRAP_TOKEN.</p>
           </div>
 
-          {error ? <p className="text-sm font-medium text-brand-600">{error}</p> : null}
+          {error ? <p className="text-sm font-medium text-brand-700">{error}</p> : null}
 
           <button type="submit" className="btn btn-primary w-full" disabled={busy}>
             {busy ? "Creating…" : "Create admin"}

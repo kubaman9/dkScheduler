@@ -116,7 +116,7 @@ export default function AdminMastersPage() {
             type="button"
             onClick={() => setOffset(option.value)}
             className={`rounded-full px-3 py-1.5 text-sm font-semibold transition ${
-              offset === option.value ? "bg-ink-900 text-white" : "bg-slate-100 text-ink-700"
+              offset === option.value ? "bg-navy-800 text-white" : "bg-slate-100 text-ink-700"
             }`}
           >
             {option.label}
@@ -138,7 +138,7 @@ export default function AdminMastersPage() {
       {data && members.length === 0 ? (
         <div className="card p-6 text-sm text-ink-500">
           No Masters Club members yet.{" "}
-          <Link href="/admin/users" className="font-semibold text-brand-600">
+          <Link href="/admin/users" className="font-semibold text-brand-700">
             Add one from People
           </Link>
           .
@@ -151,7 +151,7 @@ export default function AdminMastersPage() {
           const finalStatus = member.met
             ? { text: "Done", cls: "bg-emerald-50 text-emerald-700" }
             : offset === 0 && member.onTrack
-              ? { text: "Signed up", cls: "bg-sky-50 text-sky-700" }
+              ? { text: "Signed up", cls: "bg-navy-50 text-navy-700" }
               : { text: "Short", cls: "bg-amber-50 text-amber-700" };
           return (
             <li key={member.userId} className="card p-4">
@@ -171,13 +171,13 @@ export default function AdminMastersPage() {
                 assisted{member.upcoming > 0 ? ` · ${member.upcoming} more signed up` : ""}
               </p>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-                <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+                <div className="h-full rounded-full bg-brand-500" style={{ width: `${pct}%` }} />
               </div>
               {member.lines.length > 0 ? (
                 <>
                   <button
                     type="button"
-                    className="mt-3 text-sm font-semibold text-brand-600"
+                    className="mt-3 text-sm font-semibold text-brand-700"
                     onClick={() => setOpenId(openId === member.userId ? null : member.userId)}
                   >
                     {openId === member.userId ? "Hide classes" : `Show classes (${member.lines.length})`}

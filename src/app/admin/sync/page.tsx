@@ -231,7 +231,7 @@ export default function AdminSyncPage() {
                 {log.requestCount} request(s) · {(log.durationMs / 1000).toFixed(1)}s
               </span>
             </div>
-            {log.error ? <p className="mt-2 font-medium text-brand-600">{log.error}</p> : null}
+            {log.error ? <p className="mt-2 font-medium text-brand-700">{log.error}</p> : null}
             {log.warnings.length > 0 ? (
               <ul className="mt-2 list-disc space-y-0.5 pl-5 text-ink-500">
                 {log.warnings.slice(0, 8).map((warning, index) => (

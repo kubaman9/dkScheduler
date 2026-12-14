@@ -166,7 +166,7 @@ export function TeachBoard() {
             type="button"
             onClick={() => setFilter(option.key)}
             className={`shrink-0 rounded-full px-3 py-1.5 text-sm font-semibold transition ${
-              filter === option.key ? "bg-ink-900 text-white" : "bg-slate-100 text-ink-700"
+              filter === option.key ? "bg-navy-800 text-white" : "bg-slate-100 text-ink-700"
             }`}
           >
             {option.label} <span className="opacity-70">{counts[option.key]}</span>
@@ -307,7 +307,7 @@ function AssistProgress({ data }: { data: MyAssists }) {
         {data.label}: {me.done} of {data.required} assisted
       </p>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
-        <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
+        <div className="h-full rounded-full bg-brand-500" style={{ width: `${pct}%` }} />
       </div>
       <p className="mt-2 text-sm text-ink-500">
         {me.upcoming > 0 ? `${me.upcoming} more signed up. ` : ""}

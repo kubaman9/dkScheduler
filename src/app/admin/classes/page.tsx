@@ -320,13 +320,13 @@ export default function AdminClassesPage() {
                         {item.assistants.map((person) => (
                           <span
                             key={person.id}
-                            className="inline-flex items-center gap-1 rounded-full bg-sky-50 py-1 pl-3 pr-1 text-sm text-sky-800"
+                            className="inline-flex items-center gap-1 rounded-full bg-navy-50 py-1 pl-3 pr-1 text-sm text-navy-800"
                           >
                             {person.name}
                             <button
                               type="button"
                               aria-label={`Remove ${person.name} as assistant`}
-                              className="grid h-6 w-6 place-items-center rounded-full hover:bg-sky-100"
+                              className="grid h-6 w-6 place-items-center rounded-full hover:bg-navy-100"
                               disabled={busyId === item._id}
                               onClick={() => removeAssistant(item, person)}
                             >

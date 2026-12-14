@@ -16,7 +16,7 @@ export default async function TimesheetPage() {
         <h1 className="text-2xl font-black">My hours</h1>
         <p className="text-sm text-ink-500">
           Built from the classes you teach.{" "}
-          <Link href="/teach" className="font-semibold text-brand-600">
+          <Link href="/teach" className="font-semibold text-brand-700">
             Pick up more classes
           </Link>
           .

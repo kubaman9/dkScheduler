@@ -1,11 +1,23 @@
 @import "tailwindcss";
 
 @theme {
-  --color-brand-50: #fef2f2;
-  --color-brand-100: #fee2e2;
-  --color-brand-500: #dc2626;
-  --color-brand-600: #b91c1c;
-  --color-brand-700: #991b1b;
+  /* DK orange: 500/600 for fills and accents, 700+ wherever text sits on it
+     or it is text, so it stays readable on a phone in daylight. */
+  --color-brand-50: #fff7ed;
+  --color-brand-100: #ffedd5;
+  --color-brand-200: #fed7aa;
+  --color-brand-500: #f97316;
+  --color-brand-600: #ea580c;
+  --color-brand-700: #c2410c;
+  --color-brand-800: #9a3412;
+  /* DK blue: the header, hero cards and selected chips. */
+  --color-navy-50: #eff6ff;
+  --color-navy-100: #dbeafe;
+  --color-navy-200: #bfdbfe;
+  --color-navy-600: #2563eb;
+  --color-navy-700: #1d4ed8;
+  --color-navy-800: #1e3a8a;
+  --color-navy-900: #172554;
   --color-ink-900: #0f172a;
   --color-ink-700: #334155;
   --color-ink-500: #64748b;
@@ -52,19 +64,31 @@ body {
   }
 
   .btn-primary {
-    background: var(--color-brand-600);
+    background: var(--color-brand-700);
     color: #fff;
   }
   .btn-primary:hover:not(:disabled) {
-    background: var(--color-brand-700);
+    background: var(--color-brand-800);
   }
 
-  .btn-dark {
-    background: var(--color-ink-900);
+  .btn-dark,
+  .btn-blue {
+    background: var(--color-navy-800);
     color: #fff;
   }
-  .btn-dark:hover:not(:disabled) {
-    background: #1e293b;
+  .btn-dark:hover:not(:disabled),
+  .btn-blue:hover:not(:disabled) {
+    background: var(--color-navy-900);
+  }
+
+  /* For buttons that sit on the blue header or a blue card. */
+  .btn-on-dark {
+    background: rgb(255 255 255 / 0.08);
+    border-color: rgb(255 255 255 / 0.35);
+    color: #fff;
+  }
+  .btn-on-dark:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.16);
   }
 
   .btn-ghost {
@@ -89,7 +113,7 @@ body {
 
   .input:focus,
   .select:focus {
-    outline: 2px solid var(--color-brand-500);
+    outline: 2px solid var(--color-navy-600);
     outline-offset: 1px;
     border-color: transparent;
   }
@@ -138,5 +162,15 @@ body {
   .table td {
     padding: 0.625rem 0.75rem;
     border-bottom: 1px solid #f1f5f9;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+  .card {
+    box-shadow: none;
+    break-inside: avoid;
   }
 }

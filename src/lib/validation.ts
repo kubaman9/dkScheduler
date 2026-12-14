@@ -108,3 +108,11 @@ export const userListQuerySchema = z.object({
   active: z.enum(["true", "false"]).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional().default(100),
 });
+
+export const reportQuerySchema = z.object({
+  type: z.enum(["hours", "classes", "masters"]).default("hours"),
+  preset: z.enum(["pay", "lastpay", "month", "lastmonth", "custom"]).default("pay"),
+  from: z.iso.date().optional(),
+  to: z.iso.date().optional(),
+  format: z.enum(["json", "csv"]).default("json"),
+});
