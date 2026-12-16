@@ -60,10 +60,30 @@ function when(iso: string): string {
   }).format(new Date(iso));
 }
 
+const FIELD_NAMES: Record<string, string> = {
+  teacher: "instructor",
+  actualMinutes: "minutes taught",
+  assistants: "Masters checked",
+  assistantCapacity: "Masters spots",
+  cancelled: "cancelled",
+  role: "role",
+  roles: "roles",
+  status: "status",
+};
+
+function niceClassLabel(label: string | undefined): string | undefined {
+  if (!label) return label;
+  return label.replace(/(\d{4})-(\d{2})-(\d{2})/, (_m, y, mo, d) =>
+    new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(
+      new Date(Date.UTC(Number(y), Number(mo) - 1, Number(d))),
+    ),
+  );
+}
+
 function describe(entry: Entry): string {
   const verb = VERBS[entry.action] ?? entry.action;
   const isPeople = entry.action.startsWith("user.");
-  const subject = isPeople ? entry.targetName : entry.classLabel;
+  const subject = isPeople ? entry.targetName : niceClassLabel(entry.classLabel);
   const target =
     !isPeople && entry.targetName && entry.targetName !== entry.actorName ? ` (${entry.targetName})` : "";
   return `${entry.actorName} ${verb}${subject ? ` ${subject}` : ""}${target}`;
@@ -75,7 +95,7 @@ function changes(entry: Entry): string {
   return Object.entries(after)
     .filter(([, v]) => v !== undefined && v !== null && typeof v !== "object")
     .slice(0, 4)
-    .map(([k, v]) => `${k}: ${String(v)}`)
+    .map(([k, v]) => `${FIELD_NAMES[k] ?? k}: ${String(v)}`)
     .join(" · ");
 }
 
