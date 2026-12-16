@@ -200,6 +200,9 @@ export function TeachBoard({ mode }: { mode: Mode }) {
 
   function actionFor(item: ClassItem) {
     const busy = busyId === item._id;
+    if (new Date(item.startsAt).getTime() <= Date.now()) {
+      return <span className="text-xs font-semibold text-ink-500">Under way</span>;
+    }
     if (assistMode) {
       if (item.assisting) {
         if (item.dropPending) return <span className="badge bg-amber-100 text-amber-800">Drop asked</span>;
