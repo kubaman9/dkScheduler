@@ -36,6 +36,7 @@ export function statusFor(item: Pick<CoverageItem, "flags" | "teacher" | "ended"
   if (item.attendance?.teacher === "attended") return "Completed";
   if (item.flags.includes("check")) return "Needs attendance check";
   if (!item.teacher) return item.ended ? "Ran without an instructor" : "Needs an instructor";
+  if (item.flags.includes("drop")) return "Masters drop asked";
   return "Confirmed";
 }
 

@@ -55,6 +55,7 @@ const item = (over: Partial<CoverageItem>): CoverageItem => {
 
 test("coverage statuses follow the requirements doc's lifecycle", () => {
   assert.equal(item({}).status, "Confirmed");
+  assert.equal(item({ flags: ["drop"] }).status, "Masters drop asked");
   assert.equal(item({ teacher: null, flags: ["open"] }).status, "Needs an instructor");
   assert.equal(item({ flags: ["cover"] }).status, "Coverage requested");
   assert.equal(item({ flags: ["cover", "urgent"] }).status, "Absence reported");
