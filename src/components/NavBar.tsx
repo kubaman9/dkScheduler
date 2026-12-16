@@ -26,11 +26,10 @@ export function NavBar() {
   const [open, setOpen] = useState(false);
 
   const role = session?.user?.role;
+  const roles = session?.user?.roles?.length ? session.user.roles : role ? [role] : [];
   // Every page is for signed-in people, so show no links until then.
   const visible = session?.user
-    ? LINKS.filter(
-        (link) => !link.roles || (role ? link.roles.includes(role) : false),
-      )
+    ? LINKS.filter((link) => !link.roles || link.roles.some((r) => roles.includes(r)))
     : [];
 
   return (
@@ -66,7 +65,7 @@ export function NavBar() {
           {status === "loading" ? null : session?.user ? (
             <>
               <span className="hidden text-xs text-navy-100 sm:inline">
-                {session.user.name} · {role ? ROLE_LABEL[role] : ""}
+                {session.user.name} · {roles.map((r) => ROLE_LABEL[r]).join(" + ")}
               </span>
               <button
                 type="button"

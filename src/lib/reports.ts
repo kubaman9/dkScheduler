@@ -4,13 +4,14 @@
  * the same data.
  */
 
-export const REPORT_KINDS = ["hours", "classes", "masters"] as const;
+export const REPORT_KINDS = ["hours", "classes", "masters", "coverage"] as const;
 export type ReportKind = (typeof REPORT_KINDS)[number];
 
 export const REPORT_TITLES: Record<ReportKind, string> = {
   hours: "Instructor hours",
   classes: "Classes",
   masters: "Masters Club assists",
+  coverage: "Coverage and attendance",
 };
 
 export type ReportCell = string | number;
@@ -40,9 +41,23 @@ export type ReportClass = {
   cancelled: boolean;
   teacherId: string | null;
   assistantIds: string[];
+  /** What an admin recorded after the class. */
+  attendance?: {
+    teacher: string | null;
+    actualMinutes: number | null;
+    assistants: Array<{ userId: string; status: string }>;
+  } | null;
 };
 
-export type ReportPerson = { id: string; name: string; email: string; role: string; active: boolean };
+export type ReportPerson = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  /** Every role the person holds. Defaults to just `role`. */
+  roles?: string[];
+  active: boolean;
+};
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const hoursOf = (c: ReportClass) => Math.max(0, c.endsAt.getTime() - c.startsAt.getTime()) / 3_600_000;
@@ -60,8 +75,9 @@ function base(kind: ReportKind, from: string, to: string, now: Date) {
 }
 
 /**
- * Hours per instructor: classes that have ended count as taught (what
- * payroll pays), the rest as still scheduled. Cancelled classes never count.
+ * Hours per instructor. Scheduled hours are the length of classes that have
+ * ended; confirmed hours are what an admin checked as worked, which is what
+ * payroll pays. Cancelled classes never count.
  */
 export function buildHoursReport(
   classes: ReportClass[],
@@ -69,14 +85,29 @@ export function buildHoursReport(
   range: { from: string; to: string },
   now: Date = new Date(),
 ): Report {
-  type Acc = { taught: number; taughtHours: number; scheduled: number; scheduledHours: number };
+  type Acc = {
+    taught: number;
+    taughtHours: number;
+    confirmedHours: number;
+    awaiting: number;
+    scheduled: number;
+    scheduledHours: number;
+  };
+  const empty = (): Acc => ({ taught: 0, taughtHours: 0, confirmedHours: 0, awaiting: 0, scheduled: 0, scheduledHours: 0 });
   const byTeacher = new Map<string, Acc>();
   for (const c of classes) {
     if (c.cancelled || !c.teacherId) continue;
-    const acc = byTeacher.get(c.teacherId) ?? { taught: 0, taughtHours: 0, scheduled: 0, scheduledHours: 0 };
+    const acc = byTeacher.get(c.teacherId) ?? empty();
     if (c.endsAt.getTime() <= now.getTime()) {
       acc.taught += 1;
       acc.taughtHours += hoursOf(c);
+      const recorded = c.attendance?.teacher;
+      if (recorded === "attended") {
+        const actual = c.attendance?.actualMinutes;
+        acc.confirmedHours += actual !== null && actual !== undefined ? actual / 60 : hoursOf(c);
+      } else if (!recorded) {
+        acc.awaiting += 1;
+      }
     } else {
       acc.scheduled += 1;
       acc.scheduledHours += hoursOf(c);
@@ -93,27 +124,34 @@ export function buildHoursReport(
     person?.email ?? "",
     acc.taught,
     fmtHours(acc.taughtHours),
-    acc.scheduled,
+    fmtHours(acc.confirmedHours),
+    acc.awaiting,
     fmtHours(acc.scheduledHours),
   ]);
   const sum = (key: keyof Acc) => entries.reduce((total, e) => total + e.acc[key], 0);
   const taughtHours = sum("taughtHours");
+  const confirmedHours = sum("confirmedHours");
   const scheduledHours = sum("scheduledHours");
+  const awaiting = sum("awaiting");
 
   return {
     ...base("hours", range.from, range.to, now),
     summary: [
-      { label: "Hours taught", value: fmtHours(taughtHours) },
-      { label: "Still scheduled", value: fmtHours(scheduledHours) },
-      { label: "Instructors", value: String(entries.length) },
+      { label: "Confirmed hours", value: fmtHours(confirmedHours) },
+      { label: "Hours held", value: fmtHours(taughtHours) },
+      { label: "Awaiting check", value: String(awaiting) },
+      { label: "Still ahead", value: fmtHours(scheduledHours) },
     ],
-    columns: ["Instructor", "Email", "Classes taught", "Hours taught", "Classes ahead", "Hours ahead"],
-    numeric: [false, false, true, true, true, true],
+    columns: ["Instructor", "Email", "Classes held", "Hours held", "Confirmed h", "Awaiting check", "Hours ahead"],
+    numeric: [false, false, true, true, true, true, true],
     rows,
     total: rows.length
-      ? ["Total", "", sum("taught"), fmtHours(taughtHours), sum("scheduled"), fmtHours(scheduledHours)]
+      ? ["Total", "", sum("taught"), fmtHours(taughtHours), fmtHours(confirmedHours), awaiting, fmtHours(scheduledHours)]
       : null,
-    note: "Hours come from the classes each instructor is signed up to teach. A class counts as taught once it has ended.",
+    note:
+      awaiting > 0
+        ? `Payroll uses confirmed hours. ${awaiting} finished class${awaiting === 1 ? " still needs" : "es still need"} an attendance check under Admin > Coverage.`
+        : "Payroll uses confirmed hours: classes an admin checked as taught, with the actual time when it differed.",
   };
 }
 
@@ -184,39 +222,90 @@ export function buildMastersReport(
   requiredPerMonth: number,
   now: Date = new Date(),
 ): Report {
-  const members = people.filter((p) => p.role === "masters" && p.active);
-  const counts = new Map(members.map((m) => [m.id, { done: 0, ahead: 0 }]));
+  const members = people.filter((p) => (p.roles ?? [p.role]).includes("masters") && p.active);
+  const counts = new Map(members.map((m) => [m.id, { done: 0, awaiting: 0, missed: 0, ahead: 0 }]));
   for (const c of classes) {
     if (c.cancelled) continue;
     for (const id of c.assistantIds) {
       const acc = counts.get(id);
       if (!acc) continue;
-      if (c.endsAt.getTime() <= now.getTime()) acc.done += 1;
-      else acc.ahead += 1;
+      if (c.endsAt.getTime() > now.getTime()) {
+        acc.ahead += 1;
+        continue;
+      }
+      // Credit only once an admin confirms they were there.
+      const status = c.attendance?.assistants.find((a) => a.userId === id)?.status;
+      if (status === "attended") acc.done += 1;
+      else if (status === "no-show") acc.missed += 1;
+      else if (!status) acc.awaiting += 1;
     }
   }
   const sorted = [...members].sort((a, b) => a.name.localeCompare(b.name));
   const rows: ReportCell[][] = sorted.map((m) => {
     const acc = counts.get(m.id)!;
-    return [m.name, m.email, acc.done, acc.ahead, acc.done + acc.ahead];
+    return [m.name, m.email, acc.done, acc.awaiting, acc.missed, acc.ahead];
   });
-  const done = sorted.reduce((t, m) => t + counts.get(m.id)!.done, 0);
-  const ahead = sorted.reduce((t, m) => t + counts.get(m.id)!.ahead, 0);
-  const none = sorted.filter((m) => counts.get(m.id)!.done + counts.get(m.id)!.ahead === 0).length;
+  const total = (key: "done" | "awaiting" | "missed" | "ahead") =>
+    sorted.reduce((t, m) => t + counts.get(m.id)![key], 0);
+  const none = sorted.filter((m) => {
+    const acc = counts.get(m.id)!;
+    return acc.done + acc.awaiting + acc.ahead === 0;
+  }).length;
 
   return {
     ...base("masters", range.from, range.to, now),
     summary: [
-      { label: "Assists done", value: String(done) },
-      { label: "Signed up ahead", value: String(ahead) },
-      { label: "Members", value: String(members.length) },
+      { label: "Confirmed assists", value: String(total("done")) },
+      { label: "Awaiting check", value: String(total("awaiting")) },
+      { label: "Signed up ahead", value: String(total("ahead")) },
       { label: "With none", value: String(none) },
     ],
-    columns: ["Member", "Email", "Assisted", "Signed up ahead", "Total"],
-    numeric: [false, false, true, true, true],
+    columns: ["Member", "Email", "Confirmed", "Awaiting check", "No-show", "Signed up ahead"],
+    numeric: [false, false, true, true, true, true],
     rows,
-    total: rows.length ? ["Total", "", done, ahead, done + ahead] : null,
-    note: `The current requirement is ${requiredPerMonth} assist${requiredPerMonth === 1 ? "" : "s"} a month. Admin > Masters shows who's on track this month.`,
+    total: rows.length ? ["Total", "", total("done"), total("awaiting"), total("missed"), total("ahead")] : null,
+    note: `Assists count only once an admin confirms attendance. The proposed requirement is ${requiredPerMonth} a month; Admin > Masters shows who's on track.`,
+  };
+}
+
+/** What the coverage report needs about one class (see lib/coverage.ts). */
+export type CoverageRow = {
+  date: string;
+  startTime: string;
+  name: string;
+  teacher: string | null;
+  status: string;
+  assistants: number;
+  assistantCapacity: number;
+  flags: string[];
+  note: string;
+};
+
+/** Every class in the range with its status: open shifts, cover requests, checks, no-shows. */
+export function buildCoverageReport(rows: CoverageRow[], range: { from: string; to: string }, now: Date = new Date()): Report {
+  const count = (flag: string) => rows.filter((r) => r.flags.includes(flag)).length;
+  const completed = rows.filter((r) => r.status === "Completed").length;
+  return {
+    ...base("coverage", range.from, range.to, now),
+    summary: [
+      { label: "Need an instructor", value: String(count("open")) },
+      { label: "Cover requested", value: String(count("cover")) },
+      { label: "Awaiting check", value: String(count("check")) },
+      { label: "No-shows", value: String(count("no-show")) },
+    ],
+    columns: ["Date", "Start", "Class", "Instructor", "Status", "Assistants", "Notes"],
+    numeric: [false, false, false, false, false, true, false],
+    rows: rows.map((r) => [
+      r.date,
+      r.startTime,
+      r.name,
+      r.teacher ?? "",
+      r.status,
+      `${r.assistants}/${r.assistantCapacity}`,
+      r.note,
+    ]),
+    total: null,
+    note: `${completed} of ${rows.length} classes are confirmed as completed. Late drops waiting on an admin: ${count("drop")}.`,
   };
 }
 

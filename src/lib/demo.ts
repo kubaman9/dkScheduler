@@ -3,6 +3,8 @@ import mongoose from "mongoose";
 import { dbConnect } from "./mongodb";
 import { env } from "./env";
 import { ClassSession } from "./models/ClassSession";
+import { AuditLog } from "./models/AuditLog";
+import { audit } from "./audit";
 import { User } from "./models/User";
 import { addDaysToDateString, localDateTimeToUtc, localDayOfWeek, toLocalDateString } from "./time";
 import { monthRange } from "./masters";
@@ -21,7 +23,8 @@ export const DEMO_ACCOUNTS = [
   { role: "admin", name: "Dana Kim", email: `admin@${DEMO_EMAIL_DOMAIN}` },
   { role: "staff", name: "Sam Rivera", email: `staff@${DEMO_EMAIL_DOMAIN}` },
   { role: "staff", name: "Chris Park", email: `staff2@${DEMO_EMAIL_DOMAIN}` },
-  { role: "staff", name: "Jordan Lee", email: `staff3@${DEMO_EMAIL_DOMAIN}` },
+  // Jordan teaches kickboxing and is also in the Masters Club: one login, two roles.
+  { role: "staff", name: "Jordan Lee", email: `staff3@${DEMO_EMAIL_DOMAIN}`, roles: ["masters"] },
   { role: "masters", name: "Alex Novak", email: `masters@${DEMO_EMAIL_DOMAIN}` },
   { role: "masters", name: "Taylor Brooks", email: `masters2@${DEMO_EMAIL_DOMAIN}` },
   { role: "masters", name: "Morgan Diaz", email: `masters3@${DEMO_EMAIL_DOMAIN}` },
@@ -99,7 +102,12 @@ export async function demoDataMissing(now: Date = new Date()): Promise<boolean> 
   if (oldManual) return true;
   // Older demo data predates instructors signing up for classes.
   const taught = await ClassSession.exists({ sourceId: /^demo-/, teacherId: { $ne: null } });
-  return !taught;
+  if (!taught) return true;
+  // Older demo data predates attendance checks and multi-role accounts.
+  const checked = await ClassSession.exists({ sourceId: /^demo-/, attendance: { $ne: null } });
+  if (!checked) return true;
+  const multi = await User.exists({ email: `staff3@${DEMO_EMAIL_DOMAIN}`, roles: "masters" });
+  return !multi;
 }
 
 export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResult> {
@@ -121,6 +129,9 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
     .deleteMany({ $or: [{ classId: { $in: oldClassIds } }, { userId: { $in: oldUserIds } }] });
   await mongoose.connection.collection("punches").deleteMany({ userId: { $in: oldUserIds } });
   await ClassSession.deleteMany({ _id: { $in: oldClassIds } });
+  await AuditLog.deleteMany({
+    $or: [{ actorId: { $in: oldUserIds } }, { targetUserId: { $in: oldUserIds } }, { classId: { $in: oldClassIds } }],
+  });
   // Classes an admin added by hand survive the reset: unhook them from the old demo people.
   await ClassSession.updateMany({ teacherId: { $in: oldUserIds } }, { $set: { teacherId: null } });
   await ClassSession.updateMany({ assistantIds: { $in: oldUserIds } }, { $pull: { assistantIds: { $in: oldUserIds } } });
@@ -131,7 +142,14 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
 
   // --- users ---------------------------------------------------------------
   const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
-  const userDocs = DEMO_ACCOUNTS.map((a) => ({ name: a.name, email: a.email, role: a.role, passwordHash, active: true }));
+  const userDocs = DEMO_ACCOUNTS.map((a) => ({
+    name: a.name,
+    email: a.email,
+    role: a.role,
+    roles: "roles" in a ? [...a.roles] : [],
+    passwordHash,
+    active: true,
+  }));
   const users = await User.insertMany(userDocs);
   const byEmail = new Map(users.map((u) => [u.email, u]));
   const admin = byEmail.get(`admin@${DEMO_EMAIL_DOMAIN}`)!;
@@ -184,33 +202,118 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
     }
   }
   // --- Masters Club assists ---------------------------------------------------
-  // Alex has met this month's assists, Taylor has one done and one signed up,
-  // and Morgan hasn't signed up for any yet.
+  // Only assists an admin has confirmed count. Alex has met this month's
+  // requirement, Taylor has one waiting for a check plus one signed up, and
+  // Morgan hasn't signed up for any yet. Jordan (instructor + Masters) has one.
   const thisMonth = monthRange(now);
   const lastMonth = monthRange(now, -1);
   const alex = byEmail.get(`masters@${DEMO_EMAIL_DOMAIN}`)!;
   const taylor = byEmail.get(`masters2@${DEMO_EMAIL_DOMAIN}`)!;
   const morgan = byEmail.get(`masters3@${DEMO_EMAIL_DOMAIN}`)!;
-  type Doc = (typeof classDocs)[number] & { assistantIds?: unknown[] };
+  type Attendance = {
+    checkedAt: Date;
+    checkedBy: unknown;
+    teacher: string | null;
+    actualMinutes: number | null;
+    assistants: Array<{ userId: unknown; status: string }>;
+    note: string;
+  };
+  type Doc = (typeof classDocs)[number] & {
+    assistantIds?: unknown[];
+    attendance?: Attendance | null;
+    coverageRequest?: { requestedBy: unknown; requestedAt: Date; reason: string; urgent: boolean } | null;
+    dropRequests?: Array<{ userId: unknown; requestedAt: Date; reason: string }>;
+  };
   const docs = classDocs as Doc[];
+  const HOUR = 3_600_000;
+  // Classes that ended more than a day and a half ago have been checked; the
+  // most recent ones are still waiting, so "Check attendance" has work in it.
+  const checkedBefore = new Date(now.getTime() - 36 * HOUR);
   const inRange = (d: Doc, start: Date, end: Date) => d.startsAt >= start && d.startsAt < end;
-  const pastThisMonth = docs.filter((d) => inRange(d, thisMonth.start, thisMonth.endExclusive) && d.endsAt < now);
+  const notTaughtBy = (d: Doc, id: unknown) => String(d.teacherId) !== String(id);
+  const checkedThisMonth = docs.filter(
+    (d) => inRange(d, thisMonth.start, thisMonth.endExclusive) && d.endsAt < checkedBefore,
+  );
+  const recentUnchecked = docs.filter((d) => d.endsAt < now && d.endsAt >= checkedBefore);
   const laterThisMonth = docs.filter((d) => inRange(d, thisMonth.start, thisMonth.endExclusive) && d.startsAt > now);
   const pastLastMonth = docs.filter((d) => inRange(d, lastMonth.start, lastMonth.endExclusive));
   const addAssist = (doc: Doc | undefined, userId: unknown) => {
     if (!doc) return;
     doc.assistantIds = [...(doc.assistantIds ?? []), userId];
   };
-  addAssist(pastThisMonth.at(-1), alex._id);
-  addAssist(pastThisMonth.at(-4), alex._id);
-  addAssist(pastThisMonth.at(-2), taylor._id);
+  addAssist(checkedThisMonth.at(-1), alex._id);
+  addAssist(checkedThisMonth.at(-4), alex._id);
+  addAssist(recentUnchecked.at(-1) ?? checkedThisMonth.at(-2), taylor._id);
   addAssist(laterThisMonth[2], taylor._id);
   addAssist(laterThisMonth[5], alex._id);
   addAssist(pastLastMonth[0], morgan._id);
   addAssist(pastLastMonth[1], alex._id);
   addAssist(pastLastMonth[1], taylor._id);
+  // Jordan assists Masters Club class (Thursdays), which never clashes with the kickboxing Jordan teaches.
+  const mastersClasses = docs.filter((d) => d.name === "Masters Club");
+  addAssist(mastersClasses.filter((d) => d.endsAt < checkedBefore && inRange(d, thisMonth.start, thisMonth.endExclusive)).at(-1), staff3._id);
+  addAssist(mastersClasses.find((d) => d.startsAt > now), staff3._id);
+
+  // --- attendance checks -------------------------------------------------------
+  let excusedOne = false;
+  for (const d of docs) {
+    if (d.endsAt >= checkedBefore) continue;
+    if (!d.teacherId && !(d.assistantIds ?? []).length) continue;
+    const excuse = !excusedOne && d.teacherId && String(d.teacherId) === String(staff2._id) && d.endsAt > new Date(now.getTime() - 7 * 24 * HOUR);
+    if (excuse) excusedOne = true;
+    d.attendance = {
+      checkedAt: new Date(d.endsAt.getTime() + 2 * HOUR),
+      checkedBy: admin._id,
+      teacher: d.teacherId ? (excuse ? "excused" : "attended") : null,
+      actualMinutes: null,
+      assistants: (d.assistantIds ?? []).map((userId) => ({ userId, status: "attended" })),
+      note: excuse ? "Sick day, class was covered by the front desk" : "",
+    };
+  }
+
+  // --- a cover request and a late Masters drop, for the admin to handle -------
+  const soon = (d: Doc, hours: number) => d.startsAt > now && d.startsAt.getTime() - now.getTime() < hours * HOUR;
+  const samSoon =
+    docs.find((d) => String(d.teacherId) === String(staff._id) && soon(d, 48)) ??
+    docs.find((d) => String(d.teacherId) === String(staff._id) && d.startsAt > now);
+  if (samSoon) {
+    samSoon.coverageRequest = {
+      requestedBy: staff._id,
+      requestedAt: new Date(now.getTime() - 3 * HOUR),
+      reason: "Family event that evening",
+      urgent: false,
+    };
+  }
+  const taylorDrop =
+    docs.find((d) => soon(d, 24) && notTaughtBy(d, taylor._id) && !(d.assistantIds ?? []).length) ??
+    docs.find((d) => soon(d, 72) && !(d.assistantIds ?? []).length);
+  if (taylorDrop) {
+    addAssist(taylorDrop, taylor._id);
+    taylorDrop.dropRequests = [
+      { userId: taylor._id, requestedAt: new Date(now.getTime() - 1 * HOUR), reason: "Work shift moved" },
+    ];
+  }
 
   const classes = await ClassSession.insertMany(classDocs);
+
+  // A few history lines so the History tab isn't empty on a fresh demo.
+  const byKey = new Map(classes.map((c) => [c.sourceId, c]));
+  const ref = (d: Doc | undefined) => (d ? byKey.get(d.sourceId) : undefined);
+  const entries: Array<Parameters<typeof audit>[0]> = [];
+  const samCls = ref(samSoon);
+  if (samCls) {
+    entries.push({ actor: { id: String(staff._id), name: staff.name }, action: "coverage.request", cls: samCls, target: { _id: staff._id, name: staff.name }, reason: "Family event that evening" });
+  }
+  const dropCls = ref(taylorDrop);
+  if (dropCls) {
+    entries.push({ actor: { id: String(taylor._id), name: taylor.name }, action: "assist.signup", cls: dropCls, target: { _id: taylor._id, name: taylor.name } });
+    entries.push({ actor: { id: String(taylor._id), name: taylor.name }, action: "assist.drop-request", cls: dropCls, target: { _id: taylor._id, name: taylor.name }, reason: "Work shift moved" });
+  }
+  for (const d of docs.filter((x) => x.attendance).slice(-3)) {
+    const cls = ref(d);
+    if (cls) entries.push({ actor: { id: String(admin._id), name: admin.name }, action: "attendance.record", cls, after: { teacher: d.attendance?.teacher } });
+  }
+  for (const entry of entries) await audit(entry);
 
   const assigned = classes.filter((c) => c.teacherId).length;
   return { users: users.length, classes: classes.length, assigned };

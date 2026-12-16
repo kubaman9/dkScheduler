@@ -11,9 +11,16 @@ type AdminUser = {
   email: string;
   phone: string;
   role: Role;
+  roles: Role[];
   active: boolean;
   createdAt: string;
 };
+
+const ROLE_CHOICES: Array<{ value: Role; label: string }> = [
+  { value: "staff", label: "Instructor" },
+  { value: "masters", label: "Masters Club" },
+  { value: "admin", label: "Admin" },
+];
 
 const EMPTY_FORM = {
   name: "",
@@ -58,9 +65,22 @@ export default function AdminUsersPage() {
     return () => clearTimeout(timer);
   }, [load, search]);
 
+  function toggleRole(user: AdminUser, role: Role) {
+    const current = user.roles?.length ? user.roles : [user.role];
+    const next = current.includes(role) ? current.filter((r) => r !== role) : [...current, role];
+    if (next.length === 0) {
+      setError(`${user.name} needs at least one role. Turn the account off instead.`);
+      return;
+    }
+    const main = next.includes(user.role)
+      ? user.role
+      : (["admin", "staff", "masters"] as Role[]).find((r) => next.includes(r))!;
+    void update(user, { role: main, roles: next });
+  }
+
   async function update(
     user: AdminUser,
-    patch: Partial<Pick<AdminUser, "role" | "active">>,
+    patch: Partial<Pick<AdminUser, "role" | "roles" | "active">>,
   ) {
     setBusyId(user._id);
     setNotice("");
@@ -180,7 +200,7 @@ export default function AdminUsersPage() {
           </div>
           <div>
             <label className="label" htmlFor="new-role">
-              Role
+              Role (add more roles from their card after)
             </label>
             <select
               id="new-role"
@@ -259,19 +279,26 @@ export default function AdminUsersPage() {
               ) : null}
             </div>
             <div className="mt-3 flex items-center gap-2">
-              <select
-                className="select flex-1"
-                aria-label={`Role for ${user.name}`}
-                value={user.role}
-                disabled={busyId === user._id}
-                onChange={(event) =>
-                  update(user, { role: event.target.value as Role })
-                }
-              >
-                <option value="staff">Instructor</option>
-                <option value="masters">Masters Club</option>
-                <option value="admin">Admin</option>
-              </select>
+              <div className="flex flex-1 flex-wrap gap-1.5" role="group" aria-label={`Roles for ${user.name}`}>
+                {ROLE_CHOICES.map((choice) => {
+                  const on = (user.roles?.length ? user.roles : [user.role]).includes(choice.value);
+                  return (
+                    <button
+                      key={choice.value}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={busyId === user._id}
+                      onClick={() => toggleRole(user, choice.value)}
+                      className={`rounded-full px-2.5 py-1 text-xs font-semibold transition ${
+                        on ? "bg-navy-800 text-white" : "bg-slate-100 text-ink-500"
+                      }`}
+                    >
+                      {on ? "✓ " : ""}
+                      {choice.label}
+                    </button>
+                  );
+                })}
+              </div>
               <button
                 type="button"
                 className="btn btn-ghost border border-slate-200"

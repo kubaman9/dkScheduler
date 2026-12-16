@@ -115,7 +115,7 @@ test("teachingToCsv escapes separators", () => {
   ]);
 
   const [header, row] = csv.split("\n");
-  assert.equal(header, "Name,Email,Date,Class,Start,End,Hours,Status");
+  assert.equal(header, "Name,Email,Date,Class,Start,End,Hours,Status,Check,Paid hours");
   assert.ok(row.startsWith('"Doe, ""Jane"""'));
-  assert.ok(row.endsWith(",1.00,taught"));
+  assert.ok(row.endsWith(",1.00,taught,,0.00"));
 });

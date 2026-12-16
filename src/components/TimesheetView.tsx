@@ -12,6 +12,8 @@ export type TimesheetLine = {
   endTime: string;
   hours: number;
   status: "taught" | "upcoming" | "in progress";
+  check: "confirmed" | "no-show" | "excused" | "awaiting check" | null;
+  paidHours: number;
 };
 
 export type TimesheetRow = {
@@ -19,6 +21,8 @@ export type TimesheetRow = {
   userName: string;
   userEmail: string;
   taughtHours: number;
+  confirmedHours: number;
+  awaitingCheckHours: number;
   scheduledHours: number;
   lines: TimesheetLine[];
 };
@@ -28,6 +32,8 @@ export type TimesheetResponse = {
   payPeriodType: string;
   timezone: string;
   taughtHours: number;
+  confirmedHours: number;
+  awaitingCheckHours: number;
   scheduledHours: number;
   rows: TimesheetRow[];
 };
@@ -37,11 +43,15 @@ type Props = {
   admin?: boolean;
 };
 
-const STATUS_STYLE: Record<TimesheetLine["status"], string> = {
-  taught: "bg-emerald-100 text-emerald-800",
-  "in progress": "bg-navy-100 text-navy-800",
-  upcoming: "bg-slate-100 text-ink-700",
-};
+/** One badge per line: the attendance check once a class has ended, otherwise where it stands. */
+function lineBadge(line: TimesheetLine): { text: string; cls: string } {
+  if (line.check === "confirmed") return { text: "confirmed", cls: "bg-emerald-100 text-emerald-800" };
+  if (line.check === "no-show") return { text: "no-show", cls: "bg-brand-100 text-brand-800" };
+  if (line.check === "excused") return { text: "excused", cls: "bg-slate-100 text-ink-700" };
+  if (line.check === "awaiting check") return { text: "awaiting check", cls: "bg-amber-50 text-amber-800" };
+  if (line.status === "in progress") return { text: "in progress", cls: "bg-navy-100 text-navy-800" };
+  return { text: "scheduled", cls: "bg-slate-100 text-ink-700" };
+}
 
 /**
  * Hours per pay period, built from the classes each instructor is signed up
@@ -93,16 +103,23 @@ export function TimesheetView({ admin = false }: Props) {
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <div className="card p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Taught</p>
-          <p className="text-2xl font-black">{(data?.taughtHours ?? 0).toFixed(2)} h</p>
+      <div className="grid grid-cols-3 gap-2">
+        <div className="card p-3">
+          <p className="text-xs font-semibold text-ink-500">Confirmed</p>
+          <p className="text-xl font-black text-emerald-700">{(data?.confirmedHours ?? 0).toFixed(2)} h</p>
         </div>
-        <div className="card p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-ink-500">Still scheduled</p>
-          <p className="text-2xl font-black">{(data?.scheduledHours ?? 0).toFixed(2)} h</p>
+        <div className="card p-3">
+          <p className="text-xs font-semibold text-ink-500">Awaiting check</p>
+          <p className="text-xl font-black">{(data?.awaitingCheckHours ?? 0).toFixed(2)} h</p>
+        </div>
+        <div className="card p-3">
+          <p className="text-xs font-semibold text-ink-500">Scheduled</p>
+          <p className="text-xl font-black">{(data?.scheduledHours ?? 0).toFixed(2)} h</p>
         </div>
       </div>
+      <p className="text-xs text-ink-500">
+        Confirmed hours are the ones an admin checked attendance for. Those are the hours that go to payroll.
+      </p>
 
       {error ? <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-700">{error}</p> : null}
       {loading ? <p className="text-sm text-ink-500">Loading…</p> : null}
@@ -121,7 +138,10 @@ export function TimesheetView({ admin = false }: Props) {
               {admin ? <p className="text-xs text-ink-500">{row.userEmail}</p> : null}
             </div>
             <div className="text-right">
-              <p className="text-sm font-bold">{row.taughtHours.toFixed(2)} h taught</p>
+              <p className="text-sm font-bold">{row.confirmedHours.toFixed(2)} h confirmed</p>
+              {row.awaitingCheckHours > 0 ? (
+                <p className="text-xs text-amber-800">{row.awaitingCheckHours.toFixed(2)} h awaiting check</p>
+              ) : null}
               {row.scheduledHours > 0 ? (
                 <p className="text-xs text-ink-500">+ {row.scheduledHours.toFixed(2)} h scheduled</p>
               ) : null}
@@ -137,8 +157,10 @@ export function TimesheetView({ admin = false }: Props) {
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className={`badge ${STATUS_STYLE[line.status]}`}>{line.status}</span>
-                  <span className="w-12 text-right text-sm font-semibold">{line.hours.toFixed(2)}</span>
+                  <span className={`badge ${lineBadge(line).cls}`}>{lineBadge(line).text}</span>
+                  <span className="w-12 text-right text-sm font-semibold">
+                    {(line.check === "confirmed" ? line.paidHours : line.hours).toFixed(2)}
+                  </span>
                 </div>
               </li>
             ))}

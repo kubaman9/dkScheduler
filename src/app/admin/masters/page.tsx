@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "@/lib/client";
 import { formatClockTime } from "@/lib/time";
+import { RulesEditor } from "@/components/RulesEditor";
 
-type Line = { id: string; name: string; date: string; startTime: string; done: boolean };
+type Line = { id: string; name: string; date: string; startTime: string; done: boolean; check: string | null };
 type Member = {
   userId: string;
   name: string;
   email: string;
   done: number;
+  awaitingCheck: number;
   upcoming: number;
   required: number;
   met: boolean;
@@ -22,11 +24,8 @@ type MastersData = { month: string; label: string; required: number; members: Me
 export default function AdminMastersPage() {
   const [offset, setOffset] = useState(0);
   const [data, setData] = useState<MastersData | null>(null);
-  const [requiredInput, setRequiredInput] = useState("");
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -34,7 +33,6 @@ export default function AdminMastersPage() {
     try {
       const result = await api<MastersData>(`/api/masters?offset=${offset}`);
       setData(result);
-      setRequiredInput(String(result.required));
       setError("");
     } catch (caught) {
       setError(errorMessage(caught));
@@ -46,27 +44,6 @@ export default function AdminMastersPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  async function saveRequired(event: React.FormEvent) {
-    event.preventDefault();
-    setSaving(true);
-    setNotice("");
-    setError("");
-    try {
-      const result = await api<{ mastersMonthlyAssists: number }>("/api/admin/settings", {
-        method: "PATCH",
-        json: { mastersMonthlyAssists: requiredInput },
-      });
-      setNotice(
-        `Masters Club members now assist ${result.mastersMonthlyAssists} class${result.mastersMonthlyAssists === 1 ? "" : "es"} a month.`,
-      );
-      await load();
-    } catch (caught) {
-      setError(errorMessage(caught));
-    } finally {
-      setSaving(false);
-    }
-  }
 
   const members = data?.members ?? [];
   const short = members.filter((m) => !m.onTrack).length;
@@ -81,30 +58,7 @@ export default function AdminMastersPage() {
         </p>
       </div>
 
-      <form onSubmit={saveRequired} className="card flex items-end gap-3 p-4">
-        <div className="min-w-0 flex-1">
-          <label className="label" htmlFor="masters-required">
-            Classes to assist each month
-          </label>
-          <input
-            id="masters-required"
-            className="input"
-            type="number"
-            inputMode="numeric"
-            min={0}
-            max={31}
-            value={requiredInput}
-            onChange={(event) => setRequiredInput(event.target.value)}
-          />
-        </div>
-        <button
-          type="submit"
-          className="btn btn-primary"
-          disabled={saving || !data || requiredInput === String(data.required)}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </form>
+      <RulesEditor onSaved={() => void load()} />
 
       <div className="flex gap-2">
         {[
@@ -124,7 +78,6 @@ export default function AdminMastersPage() {
         ))}
       </div>
 
-      {notice ? <p className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p> : null}
       {error ? <p className="rounded-lg bg-brand-50 px-4 py-3 text-sm text-brand-700">{error}</p> : null}
       {loading && !data ? <p className="text-sm text-ink-500">Loading…</p> : null}
 
@@ -168,7 +121,9 @@ export default function AdminMastersPage() {
                 <span className="font-semibold">
                   {member.done} of {member.required}
                 </span>{" "}
-                assisted{member.upcoming > 0 ? ` · ${member.upcoming} more signed up` : ""}
+                confirmed
+                {member.awaitingCheck > 0 ? ` · ${member.awaitingCheck} awaiting attendance check` : ""}
+                {member.upcoming > 0 ? ` · ${member.upcoming} more signed up` : ""}
               </p>
               <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
                 <div className="h-full rounded-full bg-brand-500" style={{ width: `${pct}%` }} />
@@ -192,8 +147,24 @@ export default function AdminMastersPage() {
                               {line.date} · {formatClockTime(line.startTime)}
                             </span>
                           </span>
-                          <span className={`shrink-0 text-xs ${line.done ? "text-emerald-700" : "text-ink-500"}`}>
-                            {line.done ? "Assisted" : "Signed up"}
+                          <span
+                            className={`shrink-0 text-xs ${
+                              line.check === "attended"
+                                ? "text-emerald-700"
+                                : line.check
+                                  ? "text-brand-700"
+                                  : "text-ink-500"
+                            }`}
+                          >
+                            {line.check === "attended"
+                              ? "Assisted"
+                              : line.check === "no-show"
+                                ? "No-show"
+                                : line.check === "excused"
+                                  ? "Excused"
+                                  : line.done
+                                    ? "Needs check"
+                                    : "Signed up"}
                           </span>
                         </li>
                       ))}

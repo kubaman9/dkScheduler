@@ -1,6 +1,8 @@
 import bcrypt from "bcryptjs";
 import { ApiError, handle, jsonOk, parseBody, parseQuery, requireAdmin } from "@/lib/api";
+import { audit } from "@/lib/audit";
 import { User } from "@/lib/models/User";
+import { effectiveRoles, withRole } from "@/lib/roles";
 import { userCreateSchema, userListQuerySchema } from "@/lib/validation";
 
 /** GET /api/admin/users — user directory with role/active filters. */
@@ -9,12 +11,14 @@ export const GET = handle(async (request: Request) => {
   const query = parseQuery(request, userListQuerySchema);
 
   const filter: Record<string, unknown> = {};
-  if (query.role) filter.role = query.role;
+  const and: Array<Record<string, unknown>> = [];
+  if (query.role) and.push(withRole(query.role));
   if (query.active) filter.active = query.active === "true";
   if (query.search) {
     const pattern = query.search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    filter.$or = [{ name: { $regex: pattern, $options: "i" } }, { email: { $regex: pattern, $options: "i" } }];
+    and.push({ $or: [{ name: { $regex: pattern, $options: "i" } }, { email: { $regex: pattern, $options: "i" } }] });
   }
+  if (and.length) filter.$and = and;
 
   const users = await User.find(filter).sort({ name: 1 }).limit(query.limit).lean();
 
@@ -25,6 +29,7 @@ export const GET = handle(async (request: Request) => {
       email: user.email,
       phone: user.phone ?? "",
       role: user.role,
+      roles: effectiveRoles(user.role, user.roles),
       active: user.active,
       createdAt: user.createdAt,
     })),
@@ -37,7 +42,7 @@ export const GET = handle(async (request: Request) => {
  * starting password with the instructor themselves.
  */
 export const POST = handle(async (request: Request) => {
-  await requireAdmin();
+  const viewer = await requireAdmin();
   const body = await parseBody(request, userCreateSchema);
 
   const existing = await User.findOne({ email: body.email }).select("_id").lean();
@@ -48,7 +53,14 @@ export const POST = handle(async (request: Request) => {
     email: body.email,
     phone: body.phone,
     role: body.role,
+    roles: effectiveRoles(body.role, body.roles).filter((r) => r !== body.role),
     passwordHash: await bcrypt.hash(body.password, 12),
+  });
+  await audit({
+    actor: viewer,
+    action: "user.create",
+    target: user,
+    after: { roles: effectiveRoles(user.role, user.roles) },
   });
 
   return jsonOk({ _id: String(user._id), name: user.name, email: user.email, role: user.role }, 201);

@@ -5,6 +5,7 @@ import { ClassSession } from "@/lib/models/ClassSession";
 import { SyncLog } from "@/lib/models/SyncLog";
 import { env } from "@/lib/env";
 import { formatDateTime } from "@/lib/time";
+import { withRole } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -14,15 +15,15 @@ export default async function AdminOverviewPage() {
   const weekAhead = new Date(now.getTime() + 7 * 86_400_000);
 
   const [staff, admins, upcomingClasses, lastSync, needInstructor] = await Promise.all([
-    User.countDocuments({ role: "staff", active: true }),
-    User.countDocuments({ role: "admin", active: true }),
+    User.countDocuments({ active: true, ...withRole("staff") }),
+    User.countDocuments({ active: true, ...withRole("admin") }),
     ClassSession.countDocuments({ startsAt: { $gte: now, $lt: weekAhead }, cancelled: false }),
     SyncLog.findOne().sort({ ranAt: -1 }).lean(),
     ClassSession.countDocuments({ startsAt: { $gte: now, $lt: weekAhead }, cancelled: false, teacherId: null }),
   ]);
 
   const stats = [
-    { label: "Need an instructor (7 days)", value: needInstructor, href: "/admin/classes" },
+    { label: "Need an instructor (7 days)", value: needInstructor, href: "/admin/coverage?status=open" },
     { label: "Classes next 7 days", value: upcomingClasses, href: "/admin/classes" },
     { label: "Instructors", value: staff, href: "/admin/users" },
     { label: "Admins", value: admins, href: "/admin/users" },

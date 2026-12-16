@@ -19,40 +19,56 @@ type ClassItem = {
   assistants: Array<{ id: string; name: string }>;
   assisting: boolean;
   assistSpotsLeft: number;
+  coverage: { requestedBy: string; reason: string; urgent: boolean } | null;
+  dropPending: boolean;
+  insideTeachWindow: boolean;
+  insideAssistWindow: boolean;
 };
 
-type MyAssists = { label: string; required: number; members: Array<{ done: number; upcoming: number }> };
+type MyAssists = {
+  label: string;
+  required: number;
+  members: Array<{ done: number; awaitingCheck: number; upcoming: number }>;
+};
 
 type Instructor = { id: string; name: string; role: string };
 
-const FILTERS = [
-  { key: "open", label: "Needs instructor" },
-  { key: "mine", label: "Mine" },
-  { key: "all", label: "All" },
-] as const;
+type Mode = "teach" | "assist";
 
-const MASTERS_FILTERS = [
-  { key: "open", label: "Open to assist" },
-  { key: "mine", label: "Assisting" },
-  { key: "all", label: "All" },
-] as const;
+const FILTERS = {
+  teach: [
+    { key: "open", label: "Needs instructor" },
+    { key: "mine", label: "Mine" },
+    { key: "all", label: "All" },
+  ],
+  assist: [
+    { key: "open", label: "Open to assist" },
+    { key: "mine", label: "Assisting" },
+    { key: "all", label: "All" },
+  ],
+} as const;
 
-type FilterKey = (typeof FILTERS)[number]["key"];
+type FilterKey = "open" | "mine" | "all";
+
+type FormState = { id: string; kind: "cover" | "drop"; reason: string; urgent: boolean } | null;
 
 /**
- * Where instructors pick up classes. Hours on the timesheet come from these
- * sign-ups. Admins can also assign or remove anyone from here.
+ * Where instructors pick up classes and Masters Club members pick assists.
+ * Close to a class, dropping turns into asking: instructors ask for cover and
+ * stay on the shift until someone takes it; members ask an admin to let them off.
  */
-export function TeachBoard() {
+export function TeachBoard({ mode }: { mode: Mode }) {
   const { data: session } = useSession();
-  const isAdmin = session?.user?.role === "admin";
-  const isMasters = session?.user?.role === "masters";
+  const roles = session?.user?.roles ?? (session?.user?.role ? [session.user.role] : []);
+  const isAdmin = roles.includes("admin");
+  const assistMode = mode === "assist";
   const [myAssists, setMyAssists] = useState<MyAssists | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [instructors, setInstructors] = useState<Instructor[]>([]);
   const [filter, setFilter] = useState<FilterKey>("open");
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [form, setForm] = useState<FormState>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -71,7 +87,7 @@ export function TeachBoard() {
 
   const loadAssists = useCallback(async () => {
     try {
-      setMyAssists(await api<MyAssists>("/api/masters"));
+      setMyAssists(await api<MyAssists>("/api/masters?scope=me"));
     } catch {
       setMyAssists(null);
     }
@@ -82,21 +98,22 @@ export function TeachBoard() {
   }, [load]);
 
   useEffect(() => {
-    if (isMasters) void loadAssists();
-  }, [isMasters, loadAssists]);
+    if (assistMode) void loadAssists();
+  }, [assistMode, loadAssists]);
 
   useEffect(() => {
-    if (!isAdmin) return;
+    if (!isAdmin || assistMode) return;
     api<{ instructors: Instructor[] }>("/api/instructors")
       .then((result) => setInstructors(result.instructors))
       .catch(() => setInstructors([]));
-  }, [isAdmin]);
+  }, [isAdmin, assistMode]);
 
   const isOpen = useCallback(
-    (c: ClassItem) => (isMasters ? !c.assisting && c.assistSpotsLeft > 0 : !c.teacher),
-    [isMasters],
+    (c: ClassItem) =>
+      assistMode ? !c.assisting && c.assistSpotsLeft > 0 : !c.teacher || (Boolean(c.coverage) && !c.teaching),
+    [assistMode],
   );
-  const isMine = useCallback((c: ClassItem) => (isMasters ? c.assisting : c.teaching), [isMasters]);
+  const isMine = useCallback((c: ClassItem) => (assistMode ? c.assisting : c.teaching), [assistMode]);
 
   const counts = useMemo(
     () => ({
@@ -117,15 +134,16 @@ export function TeachBoard() {
     return [...map.entries()];
   }, [classes, filter, isOpen, isMine]);
 
-  async function run(item: ClassItem, action: () => Promise<unknown>, message: string) {
+  async function run(item: ClassItem, action: () => Promise<unknown>, message: string | ((r: unknown) => string)) {
     setBusyId(item._id);
     setError("");
     setNotice("");
     try {
-      await action();
-      setNotice(message);
+      const result = await action();
+      setNotice(typeof message === "function" ? message(result) : message);
+      setForm(null);
       await load();
-      if (isMasters) await loadAssists();
+      if (assistMode) await loadAssists();
     } catch (caught) {
       setError(errorMessage(caught));
       await load();
@@ -134,33 +152,132 @@ export function TeachBoard() {
     }
   }
 
+  const post = (url: string, json: unknown) => api(url, { method: "POST", json });
+
   const teach = (item: ClassItem) =>
-    run(item, () => api(`/api/classes/${item._id}/teach`, { method: "POST", json: {} }), `You're teaching ${item.name}.`);
+    run(item, () => post(`/api/classes/${item._id}/teach`, {}), `You're teaching ${item.name}.`);
 
   const drop = (item: ClassItem) =>
     run(item, () => api(`/api/classes/${item._id}/teach`, { method: "DELETE" }), `${item.name} is open again.`);
 
-  const assist = (item: ClassItem) =>
-    run(item, () => api(`/api/classes/${item._id}/assist`, { method: "POST", json: {} }), `You're assisting ${item.name}.`);
+  const askCover = (item: ClassItem, reason: string, urgent: boolean) =>
+    run(
+      item,
+      () => post(`/api/classes/${item._id}/coverage`, { action: "request", reason, urgent }),
+      urgent
+        ? `Admins can see you can't make ${item.name}. You're still on it until someone covers or an admin approves.`
+        : `Cover requested for ${item.name}. You're still on it until someone takes it.`,
+    );
 
-  const stopAssisting = (item: ClassItem) =>
-    run(item, () => api(`/api/classes/${item._id}/assist`, { method: "DELETE" }), `You're no longer assisting ${item.name}.`);
+  const withdrawCover = (item: ClassItem) =>
+    run(item, () => post(`/api/classes/${item._id}/coverage`, { action: "withdraw" }), `You're back on ${item.name} as normal.`);
+
+  const acceptCover = (item: ClassItem) =>
+    run(item, () => post(`/api/classes/${item._id}/coverage`, { action: "accept" }), `You're covering ${item.name}.`);
+
+  const assist = (item: ClassItem) =>
+    run(item, () => post(`/api/classes/${item._id}/assist`, {}), `You're assisting ${item.name}.`);
+
+  const stopAssisting = (item: ClassItem, reason = "") =>
+    run(
+      item,
+      () =>
+        api<{ dropPending?: boolean }>(
+          `/api/classes/${item._id}/assist${reason ? `?reason=${encodeURIComponent(reason)}` : ""}`,
+          { method: "DELETE" },
+        ),
+      (result) =>
+        (result as { dropPending?: boolean })?.dropPending
+          ? `Asked to drop ${item.name}. You're still on it until an admin approves.`
+          : `You're no longer assisting ${item.name}.`,
+    );
 
   const assign = (item: ClassItem, teacherId: string) => {
     if (!teacherId) return drop(item);
     const name = instructors.find((i) => i.id === teacherId)?.name ?? "them";
-    return run(
-      item,
-      () => api(`/api/classes/${item._id}/teach`, { method: "POST", json: { teacherId } }),
-      `Assigned ${name} to ${item.name}.`,
-    );
+    return run(item, () => post(`/api/classes/${item._id}/teach`, { teacherId }), `Assigned ${name} to ${item.name}.`);
   };
+
+  function actionFor(item: ClassItem) {
+    const busy = busyId === item._id;
+    if (assistMode) {
+      if (item.assisting) {
+        if (item.dropPending) return <span className="badge bg-amber-100 text-amber-800">Drop asked</span>;
+        if (item.insideAssistWindow) {
+          return (
+            <button
+              type="button"
+              className="btn btn-ghost"
+              disabled={busy}
+              onClick={() => setForm({ id: item._id, kind: "drop", reason: "", urgent: false })}
+            >
+              Ask to drop
+            </button>
+          );
+        }
+        return (
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => stopAssisting(item)}>
+            Stop
+          </button>
+        );
+      }
+      if (item.assistSpotsLeft > 0) {
+        return (
+          <button type="button" className="btn btn-primary" disabled={busy} onClick={() => assist(item)}>
+            Assist
+          </button>
+        );
+      }
+      return <span className="text-xs text-ink-500">Full</span>;
+    }
+    if (!item.teacher) {
+      return (
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => teach(item)}>
+          Teach this
+        </button>
+      );
+    }
+    if (item.teaching) {
+      if (item.coverage) {
+        return (
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => withdrawCover(item)}>
+            Take back
+          </button>
+        );
+      }
+      if (item.insideTeachWindow) {
+        return (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            disabled={busy}
+            onClick={() => setForm({ id: item._id, kind: "cover", reason: "", urgent: false })}
+          >
+            Ask for cover
+          </button>
+        );
+      }
+      return (
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => drop(item)}>
+          Drop
+        </button>
+      );
+    }
+    if (item.coverage) {
+      return (
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => acceptCover(item)}>
+          Cover this
+        </button>
+      );
+    }
+    return null;
+  }
 
   return (
     <div className="space-y-4">
-      {isMasters && myAssists ? <AssistProgress data={myAssists} /> : null}
-      <div className="flex gap-2 overflow-x-auto pb-1">
-        {(isMasters ? MASTERS_FILTERS : FILTERS).map((option) => (
+      {assistMode && myAssists ? <AssistProgress data={myAssists} /> : null}
+      <div className="no-scrollbar flex gap-2 overflow-x-auto pb-1">
+        {FILTERS[mode].map((option) => (
           <button
             key={option.key}
             type="button"
@@ -181,11 +298,11 @@ export function TeachBoard() {
       {!loading && grouped.length === 0 ? (
         <div className="card p-6 text-sm text-ink-500">
           {filter === "open"
-            ? isMasters
+            ? assistMode
               ? "No classes in the next two weeks have an assistant spot open."
-              : "Every class in the next two weeks has an instructor."
+              : "Every class in the next two weeks has an instructor, and nobody needs cover."
             : filter === "mine"
-              ? isMasters
+              ? assistMode
                 ? "You aren't assisting anything in the next two weeks yet."
                 : "You aren't teaching anything in the next two weeks yet."
               : "No classes in the next two weeks."}
@@ -197,73 +314,79 @@ export function TeachBoard() {
           <h2 className="text-sm font-bold uppercase tracking-wide text-ink-500">{formatDay(date)}</h2>
           <ul className="space-y-2">
             {items.map((item) => (
-              <li key={item._id} className="card p-4">
+              <li
+                key={item._id}
+                className={`card p-4 ${item.coverage && !assistMode ? "border-brand-200" : ""}`}
+              >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-semibold leading-tight">{item.name}</p>
                     <p className="text-sm text-ink-500">
                       {formatClockTime(item.startTime)} – {formatClockTime(item.endTime)} · {item.hours} h
                     </p>
-                    <p className="mt-1 text-sm">
-                      {item.teacher ? (
-                        <span className={item.teaching ? "font-semibold text-emerald-700" : "text-ink-700"}>
-                          {item.teaching ? "You're teaching" : `Taught by ${item.teacher.name}`}
-                        </span>
-                      ) : (
-                        <span className="font-semibold text-amber-700">Needs an instructor</span>
-                      )}
-                    </p>
+                    <p className="mt-1 text-sm">{teacherLine(item)}</p>
+                    {item.coverage && !assistMode && item.coverage.reason ? (
+                      <p className="text-xs text-ink-500">&ldquo;{item.coverage.reason}&rdquo;</p>
+                    ) : null}
                     {item.assistants.length > 0 ? (
                       <p className={`text-sm ${item.assisting ? "font-semibold text-emerald-700" : "text-ink-500"}`}>
                         {assistLine(item, session?.user?.id)}
                       </p>
                     ) : null}
-                  </div>
-                  <div className="shrink-0">
-                    {isMasters ? (
-                      item.assisting ? (
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          disabled={busyId === item._id}
-                          onClick={() => stopAssisting(item)}
-                        >
-                          Stop
-                        </button>
-                      ) : item.assistSpotsLeft > 0 ? (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          disabled={busyId === item._id}
-                          onClick={() => assist(item)}
-                        >
-                          Assist
-                        </button>
-                      ) : (
-                        <span className="text-xs text-ink-500">Full</span>
-                      )
-                    ) : !item.teacher ? (
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busyId === item._id}
-                        onClick={() => teach(item)}
-                      >
-                        Teach this
-                      </button>
-                    ) : item.teaching ? (
-                      <button
-                        type="button"
-                        className="btn btn-ghost"
-                        disabled={busyId === item._id}
-                        onClick={() => drop(item)}
-                      >
-                        Drop
-                      </button>
+                    {assistMode && item.dropPending ? (
+                      <p className="text-xs text-amber-800">You&rsquo;re still on this until an admin approves.</p>
                     ) : null}
                   </div>
+                  <div className="shrink-0">{actionFor(item)}</div>
                 </div>
-                {isAdmin && instructors.length > 0 ? (
+
+                {form?.id === item._id ? (
+                  <form
+                    className="mt-3 space-y-2 rounded-xl bg-slate-50 p-3"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      if (form.kind === "cover") void askCover(item, form.reason, form.urgent);
+                      else void stopAssisting(item, form.reason || "Late drop");
+                    }}
+                  >
+                    <p className="text-sm font-semibold">
+                      {form.kind === "cover"
+                        ? "This class is close, so you stay on it until another instructor covers or an admin approves."
+                        : "This class is close, so an admin needs to approve the drop. You stay on it until then."}
+                    </p>
+                    <label className="label" htmlFor={`reason-${item._id}`}>
+                      Reason (optional)
+                    </label>
+                    <input
+                      id={`reason-${item._id}`}
+                      className="input"
+                      maxLength={500}
+                      value={form.reason}
+                      onChange={(event) => setForm({ ...form, reason: event.target.value })}
+                      placeholder={form.kind === "cover" ? "e.g. family event" : "e.g. exam that day"}
+                    />
+                    {form.kind === "cover" ? (
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={form.urgent}
+                          onChange={(event) => setForm({ ...form, urgent: event.target.checked })}
+                        />
+                        It&rsquo;s an emergency or I&rsquo;m running late
+                      </label>
+                    ) : null}
+                    <div className="flex gap-2">
+                      <button type="submit" className="btn btn-primary flex-1" disabled={busyId === item._id}>
+                        {form.kind === "cover" ? "Ask for cover" : "Ask to drop"}
+                      </button>
+                      <button type="button" className="btn btn-ghost" onClick={() => setForm(null)}>
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+
+                {isAdmin && !assistMode && instructors.length > 0 ? (
                   <label className="mt-3 flex items-center gap-2 text-sm">
                     <span className="shrink-0 text-ink-500">Assign</span>
                     <select
@@ -290,6 +413,25 @@ export function TeachBoard() {
   );
 }
 
+function teacherLine(item: ClassItem) {
+  if (!item.teacher) return <span className="font-semibold text-amber-700">Needs an instructor</span>;
+  if (item.coverage) {
+    const label = item.coverage.urgent ? "can't make it" : "asked for cover";
+    return item.teaching ? (
+      <span className="font-semibold text-brand-700">You {label}. You&rsquo;re still on it.</span>
+    ) : (
+      <span className="font-semibold text-brand-700">
+        {item.teacher.name} {label}
+      </span>
+    );
+  }
+  return (
+    <span className={item.teaching ? "font-semibold text-emerald-700" : "text-ink-700"}>
+      {item.teaching ? "You're teaching" : `Taught by ${item.teacher.name}`}
+    </span>
+  );
+}
+
 function assistLine(item: ClassItem, viewerId?: string): string {
   const others = item.assistants.filter((a) => a.id !== viewerId).map((a) => a.name);
   if (item.assisting) return others.length ? `You're assisting with ${others.join(", ")}` : "You're assisting";
@@ -299,17 +441,18 @@ function assistLine(item: ClassItem, viewerId?: string): string {
 function AssistProgress({ data }: { data: MyAssists }) {
   const me = data.members[0];
   if (!me) return null;
-  const left = Math.max(0, data.required - me.done - me.upcoming);
+  const left = Math.max(0, data.required - me.done - me.awaitingCheck - me.upcoming);
   const pct = data.required > 0 ? Math.min(100, Math.round((me.done / data.required) * 100)) : 100;
   return (
     <div className="card p-4">
       <p className="text-sm font-semibold">
-        {data.label}: {me.done} of {data.required} assisted
+        {data.label}: {me.done} of {data.required} confirmed
       </p>
       <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-100">
         <div className="h-full rounded-full bg-brand-500" style={{ width: `${pct}%` }} />
       </div>
       <p className="mt-2 text-sm text-ink-500">
+        {me.awaitingCheck > 0 ? `${me.awaitingCheck} waiting for an admin to confirm. ` : ""}
         {me.upcoming > 0 ? `${me.upcoming} more signed up. ` : ""}
         {left > 0
           ? `Pick ${left} more class${left === 1 ? "" : "es"} to assist this month.`

@@ -23,6 +23,70 @@ const ClassSessionSchema = new Schema(
     /** Masters Club members signed up to assist this occurrence. */
     assistantIds: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [], index: true },
     location: { type: String, default: "", maxlength: 200 },
+    /** Assistant spots in this class; null uses the gym-wide rule. */
+    assistantCapacity: { type: Number, default: null, min: 0, max: 20 },
+
+    /**
+     * The teacher asked for someone to cover. They stay assigned and
+     * responsible until another instructor accepts or an admin approves.
+     */
+    coverageRequest: {
+      type: new Schema(
+        {
+          requestedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+          requestedAt: { type: Date, required: true },
+          reason: { type: String, default: "", maxlength: 500 },
+          /** Reported as a late or emergency absence. */
+          urgent: { type: Boolean, default: false },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    /** Masters Club members who asked to drop inside the cancellation window. */
+    dropRequests: {
+      type: [
+        new Schema(
+          {
+            userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+            requestedAt: { type: Date, required: true },
+            reason: { type: String, default: "", maxlength: 500 },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
+    /**
+     * Filled in by an admin after the class. Payroll uses confirmed hours and
+     * Masters Club credit needs a confirmed "attended".
+     */
+    attendance: {
+      type: new Schema(
+        {
+          checkedAt: { type: Date, required: true },
+          checkedBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+          teacher: { type: String, enum: ["attended", "no-show", "excused", null], default: null },
+          /** Minutes actually worked when different from the scheduled length. */
+          actualMinutes: { type: Number, default: null, min: 0, max: 1440 },
+          assistants: {
+            type: [
+              new Schema(
+                {
+                  userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+                  status: { type: String, enum: ["attended", "no-show", "excused"], required: true },
+                },
+                { _id: false },
+              ),
+            ],
+            default: [],
+          },
+          note: { type: String, default: "", maxlength: 500 },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
 
     /** Absolute instant the class starts (UTC). Drives every query. */
     startsAt: { type: Date, required: true, index: true },
@@ -55,6 +119,7 @@ const ClassSessionSchema = new Schema(
 
 ClassSessionSchema.index({ startsAt: 1, name: 1 });
 ClassSessionSchema.index({ date: 1 });
+ClassSessionSchema.index({ "coverageRequest.requestedAt": 1 }, { sparse: true });
 
 export type ClassSessionDoc = InferSchemaType<typeof ClassSessionSchema> & {
   _id: mongoose.Types.ObjectId;

@@ -1,4 +1,4 @@
-import { ApiError, handle, jsonOk, objectId, parseQuery, requireStaff } from "@/lib/api";
+import { ApiError, handle, isAdminUser, jsonOk, objectId, parseQuery, requireStaff } from "@/lib/api";
 import { dbConnect } from "@/lib/mongodb";
 import { env } from "@/lib/env";
 import { loadTeachingRows, resolvePeriod, type TeachingRow } from "@/lib/teaching";
@@ -17,7 +17,7 @@ export const GET = handle(async (request: Request) => {
   const period = resolvePeriod(query);
 
   let teachers: Parameters<typeof loadTeachingRows>[1];
-  if (viewer.role === "admin") {
+  if (isAdminUser(viewer)) {
     teachers = query.userId && query.userId !== "all" ? [objectId(query.userId, "userId")] : "all";
   } else {
     if (query.userId && query.userId !== viewer.id) {
@@ -27,7 +27,7 @@ export const GET = handle(async (request: Request) => {
   }
 
   const rows = await loadTeachingRows(period, teachers);
-  const sum = (key: "taughtHours" | "scheduledHours") =>
+  const sum = (key: "taughtHours" | "confirmedHours" | "awaitingCheckHours" | "scheduledHours") =>
     Math.round(rows.reduce((total, row) => total + row[key], 0) * 100) / 100;
 
   return jsonOk({
@@ -35,6 +35,8 @@ export const GET = handle(async (request: Request) => {
     payPeriodType: env.payPeriodType,
     timezone: env.gymTimezone,
     taughtHours: sum("taughtHours"),
+    confirmedHours: sum("confirmedHours"),
+    awaitingCheckHours: sum("awaitingCheckHours"),
     scheduledHours: sum("scheduledHours"),
     rows,
   });

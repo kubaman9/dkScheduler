@@ -4,8 +4,10 @@ import mongoose, { Schema, type InferSchemaType, type Model } from "mongoose";
  * "staff" is shown as Instructor, "masters" as Masters Club. Masters Club
  * members assist classes (a set number each month) and aren't paid by the hour.
  */
-export const USER_ROLES = ["staff", "admin", "masters"] as const;
-export type UserRole = (typeof USER_ROLES)[number];
+import { USER_ROLES, type UserRole } from "../roles";
+
+export { USER_ROLES };
+export type { UserRole };
 
 const UserSchema = new Schema(
   {
@@ -20,6 +22,8 @@ const UserSchema = new Schema(
     },
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: USER_ROLES, default: "staff", index: true },
+    /** Extra roles on the same login, e.g. an instructor who is also in the Masters Club. */
+    roles: { type: [{ type: String, enum: USER_ROLES }], default: [], index: true },
     phone: { type: String, trim: true, maxlength: 40, default: "" },
     active: { type: Boolean, default: true, index: true },
   },

@@ -3,6 +3,7 @@ import CredentialsProvider from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { dbConnect } from "./mongodb";
 import { User, type UserRole } from "./models/User";
+import { effectiveRoles } from "./roles";
 import { env } from "./env";
 
 /** How often a live session re-checks the user's role/active flag in Mongo. */
@@ -36,6 +37,7 @@ export const authOptions: NextAuthOptions = {
           name: user.name,
           email: user.email,
           role: user.role as UserRole,
+          roles: effectiveRoles(user.role, user.roles),
         };
       },
     }),
@@ -45,6 +47,7 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id;
         token.role = (user as { role?: UserRole }).role ?? "staff";
+        token.roles = (user as { roles?: UserRole[] }).roles ?? [token.role];
         token.roleCheckedAt = Date.now();
         return token;
       }
@@ -55,12 +58,13 @@ export const authOptions: NextAuthOptions = {
       if (token.id && (stale || trigger === "update")) {
         try {
           await dbConnect();
-          const fresh = await User.findById(token.id).select("role active name").lean();
+          const fresh = await User.findById(token.id).select("role roles active name").lean();
           if (!fresh || !fresh.active) {
             // Blank the id so `session` below yields an unauthenticated session.
-            return { ...token, id: undefined, role: undefined };
+            return { ...token, id: undefined, role: undefined, roles: undefined };
           }
           token.role = fresh.role as UserRole;
+          token.roles = effectiveRoles(fresh.role, fresh.roles);
           token.name = fresh.name;
           token.roleCheckedAt = Date.now();
         } catch {
@@ -78,6 +82,7 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         session.user.id = String(token.id);
         session.user.role = (token.role as UserRole) ?? "staff";
+        session.user.roles = token.roles ?? [session.user.role];
       }
       return session;
     },

@@ -79,7 +79,12 @@ export type TaughtClassLike = {
   startsAt: string | Date;
   endsAt: string | Date;
   cancelled?: boolean;
+  /** What an admin recorded after the class, if anything. */
+  attendance?: { teacher?: string | null; actualMinutes?: number | null } | null;
 };
+
+/** Where an ended class stands for payroll. */
+export type CheckStatus = "confirmed" | "no-show" | "excused" | "awaiting check";
 
 export type TeachingStatus = "taught" | "upcoming" | "in progress";
 
@@ -91,12 +96,20 @@ export type TeachingLine = {
   endTime: string;
   hours: number;
   status: TeachingStatus;
+  /** Null until the class has ended. */
+  check: CheckStatus | null;
+  /** Hours payroll pays for this line: confirmed hours only. */
+  paidHours: number;
 };
 
 export type TeachingSummary = {
   lines: TeachingLine[];
-  /** Hours from classes that have finished: what payroll pays. */
+  /** Scheduled length of classes that have finished. */
   taughtHours: number;
+  /** Hours an admin has confirmed as worked: what payroll pays. */
+  confirmedHours: number;
+  /** Finished classes nobody has checked yet. */
+  awaitingCheckHours: number;
   /** Hours from classes still ahead (or under way) in the period. */
   scheduledHours: number;
 };
@@ -111,6 +124,8 @@ export function summarizeTeaching(classes: TaughtClassLike[], now: Date = new Da
   const lines: TeachingLine[] = [];
   let taughtMs = 0;
   let scheduledMs = 0;
+  let confirmedMs = 0;
+  let awaitingMs = 0;
 
   const ordered = [...classes]
     .filter((item) => !item.cancelled)
@@ -122,8 +137,25 @@ export function summarizeTeaching(classes: TaughtClassLike[], now: Date = new Da
     const durationMs = Math.max(0, end - start);
     const status: TeachingStatus =
       end <= now.getTime() ? "taught" : start <= now.getTime() ? "in progress" : "upcoming";
-    if (status === "taught") taughtMs += durationMs;
-    else scheduledMs += durationMs;
+    let check: CheckStatus | null = null;
+    let paidMs = 0;
+    if (status === "taught") {
+      taughtMs += durationMs;
+      const recorded = item.attendance?.teacher;
+      if (recorded === "attended") {
+        check = "confirmed";
+        const actual = item.attendance?.actualMinutes;
+        paidMs = actual !== null && actual !== undefined ? actual * 60_000 : durationMs;
+        confirmedMs += paidMs;
+      } else if (recorded === "no-show" || recorded === "excused") {
+        check = recorded;
+      } else {
+        check = "awaiting check";
+        awaitingMs += durationMs;
+      }
+    } else {
+      scheduledMs += durationMs;
+    }
     lines.push({
       classId: item._id,
       name: item.name,
@@ -132,12 +164,16 @@ export function summarizeTeaching(classes: TaughtClassLike[], now: Date = new Da
       endTime: item.endTime,
       hours: round2(durationMs / 3_600_000),
       status,
+      check,
+      paidHours: round2(paidMs / 3_600_000),
     });
   }
 
   return {
     lines,
     taughtHours: round2(taughtMs / 3_600_000),
+    confirmedHours: round2(confirmedMs / 3_600_000),
+    awaitingCheckHours: round2(awaitingMs / 3_600_000),
     scheduledHours: round2(scheduledMs / 3_600_000),
   };
 }
@@ -160,9 +196,11 @@ export function teachingToCsv(
     end: string;
     hours: number;
     status: TeachingStatus;
+    check?: CheckStatus | null;
+    paidHours?: number;
   }>,
 ): string {
-  const header = ["Name", "Email", "Date", "Class", "Start", "End", "Hours", "Status"];
+  const header = ["Name", "Email", "Date", "Class", "Start", "End", "Hours", "Status", "Check", "Paid hours"];
   const escape = (value: string | number) => {
     const text = String(value);
     return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -170,7 +208,18 @@ export function teachingToCsv(
   const lines = [header.join(",")];
   for (const row of rows) {
     lines.push(
-      [row.userName, row.userEmail, row.date, row.className, row.start, row.end, row.hours.toFixed(2), row.status]
+      [
+        row.userName,
+        row.userEmail,
+        row.date,
+        row.className,
+        row.start,
+        row.end,
+        row.hours.toFixed(2),
+        row.status,
+        row.check ?? "",
+        (row.paidHours ?? 0).toFixed(2),
+      ]
         .map(escape)
         .join(","),
     );

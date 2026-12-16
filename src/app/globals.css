@@ -1,26 +1,28 @@
 @import "tailwindcss";
 
 @theme {
-  /* DK orange: 500/600 for fills and accents, 700+ wherever text sits on it
-     or it is text, so it stays readable on a phone in daylight. */
-  --color-brand-50: #fff7ed;
-  --color-brand-100: #ffedd5;
-  --color-brand-200: #fed7aa;
-  --color-brand-500: #f97316;
-  --color-brand-600: #ea580c;
-  --color-brand-700: #c2410c;
-  --color-brand-800: #9a3412;
-  /* DK blue: the header, hero cards and selected chips. */
-  --color-navy-50: #eff6ff;
-  --color-navy-100: #dbeafe;
-  --color-navy-200: #bfdbfe;
-  --color-navy-600: #2563eb;
-  --color-navy-700: #1d4ed8;
-  --color-navy-800: #1e3a8a;
-  --color-navy-900: #172554;
+  /* DKFA brand, from the requirements doc: orange #F36C21, navy #1A2F63,
+     dark navy #0D2347, light gray #F5F7FA, borders #D7DEE7.
+     Orange 500 is for fills and accents; 700+ wherever text sits on it or it
+     is text, so it stays readable on a phone in daylight. */
+  --color-brand-50: #fef3ec;
+  --color-brand-100: #fde3d2;
+  --color-brand-200: #fbc6a4;
+  --color-brand-500: #f36c21;
+  --color-brand-600: #dc5a12;
+  --color-brand-700: #b4470c;
+  --color-brand-800: #8f380a;
+  /* DKFA navy: the header, hero cards and selected chips. */
+  --color-navy-50: #eef2f9;
+  --color-navy-100: #dce4f2;
+  --color-navy-200: #b9c8e4;
+  --color-navy-600: #2e4f99;
+  --color-navy-700: #24407f;
+  --color-navy-800: #1a2f63;
+  --color-navy-900: #0d2347;
   --color-ink-900: #0f172a;
   --color-ink-700: #334155;
-  --color-ink-500: #64748b;
+  --color-ink-500: #5b6678;
 }
 
 :root {
@@ -28,7 +30,7 @@
 }
 
 body {
-  background-color: #f8fafc;
+  background-color: #f5f7fa;
   color: var(--color-ink-900);
   -webkit-font-smoothing: antialiased;
 }
@@ -38,7 +40,7 @@ body {
 @layer components {
   .card {
     background: #fff;
-    border: 1px solid #e2e8f0;
+    border: 1px solid #d7dee7;
     border-radius: 0.75rem;
     box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
   }

@@ -7,7 +7,7 @@ import { RolePill } from "@/components/ui";
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const session = await getServerSession(authOptions);
   if (!session?.user) redirect("/login?callbackUrl=/admin");
-  if (session.user.role !== "admin") redirect("/dashboard");
+  if (!(session.user.roles ?? [session.user.role]).includes("admin")) redirect("/dashboard");
 
   return (
     <div className="space-y-6">

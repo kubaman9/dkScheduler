@@ -4,7 +4,10 @@ import { loadTeachingRows, resolvePeriod } from "@/lib/teaching";
 import { teachingToCsv } from "@/lib/timesheets";
 import { timesheetQuerySchema } from "@/lib/validation";
 
-/** GET /api/timesheets/export — payroll CSV of classes taught in a period (admin only). */
+/**
+ * GET /api/timesheets/export — payroll CSV of classes taught in a period (admin only).
+ * "Paid hours" counts only hours an admin confirmed after the class.
+ */
 export const GET = handle(async (request: Request) => {
   await requireAdmin();
   await dbConnect();
@@ -23,6 +26,8 @@ export const GET = handle(async (request: Request) => {
       end: line.endTime,
       hours: line.hours,
       status: line.status,
+      check: line.check,
+      paidHours: line.paidHours,
     })),
   );
 

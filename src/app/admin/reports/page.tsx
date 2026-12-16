@@ -7,9 +7,10 @@ import type { Report, ReportKind } from "@/lib/reports";
 type Preset = "pay" | "lastpay" | "month" | "lastmonth" | "custom";
 
 const KINDS: Array<{ key: ReportKind; label: string; detail: string }> = [
-  { key: "hours", label: "Hours", detail: "Hours per instructor, for payroll" },
+  { key: "hours", label: "Hours", detail: "Confirmed and scheduled hours per instructor, for payroll" },
   { key: "classes", label: "Classes", detail: "How often each class ran and who covered it" },
-  { key: "masters", label: "Masters Club", detail: "Assists per Masters Club member" },
+  { key: "masters", label: "Masters Club", detail: "Confirmed assists per Masters Club member" },
+  { key: "coverage", label: "Coverage", detail: "Cover requests, no-shows, late drops and attendance checks" },
 ];
 
 const PRESETS: Array<{ key: Preset; label: string }> = [
@@ -83,7 +84,7 @@ export default function AdminReportsPage() {
       <section className="space-y-4 print:hidden">
         <div>
           <p className="label">Report</p>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {KINDS.map((option) => (
               <button
                 key={option.key}

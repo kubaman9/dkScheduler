@@ -3,6 +3,7 @@ import { ApiError } from "./api";
 import { env } from "./env";
 import { ClassSession } from "./models/ClassSession";
 import { User } from "./models/User";
+import { withRole } from "./roles";
 import { payPeriodFor, summarizeTeaching, type TeachingLine } from "./timesheets";
 import { addDaysToDateString, localDateTimeToUtc } from "./time";
 
@@ -43,6 +44,8 @@ export type TeachingRow = {
   userName: string;
   userEmail: string;
   taughtHours: number;
+  confirmedHours: number;
+  awaitingCheckHours: number;
   scheduledHours: number;
   lines: TeachingLine[];
 };
@@ -62,7 +65,7 @@ export async function loadTeachingRows(
     teacherId: teacherIds === "all" ? { $ne: null } : { $in: teacherIds },
   };
   const classes = await ClassSession.find(filter)
-    .select("name date startTime endTime startsAt endsAt cancelled teacherId")
+    .select("name date startTime endTime startsAt endsAt cancelled teacherId attendance")
     .sort({ startsAt: 1 })
     .limit(5000)
     .lean();
@@ -88,14 +91,17 @@ export async function loadTeachingRows(
         startsAt: c.startsAt,
         endsAt: c.endsAt,
         cancelled: c.cancelled,
+        attendance: c.attendance ? { teacher: c.attendance.teacher, actualMinutes: c.attendance.actualMinutes } : null,
       })),
       now,
     );
     return {
       userId,
-      userName: userMap.get(userId)?.name ?? "Unknown",
+      userName: userMap.get(userId)?.name ?? "Removed account",
       userEmail: userMap.get(userId)?.email ?? "",
       taughtHours: summary.taughtHours,
+      confirmedHours: summary.confirmedHours,
+      awaitingCheckHours: summary.awaitingCheckHours,
       scheduledHours: summary.scheduledHours,
       lines: summary.lines,
     };
@@ -106,7 +112,7 @@ export async function loadTeachingRows(
 
 /** Looks up a user who may teach (staff or admin), or throws. */
 export async function findTeacher(id: Types.ObjectId) {
-  const user = await User.findOne({ _id: id, role: { $in: ["staff", "admin"] }, active: true })
+  const user = await User.findOne({ _id: id, active: true, ...withRole("staff", "admin") })
     .select("name email role")
     .lean();
   if (!user) throw new ApiError(400, "That person isn't an active instructor.");

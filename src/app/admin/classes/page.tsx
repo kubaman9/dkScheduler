@@ -19,6 +19,7 @@ type AdminClass = {
   teacher: { id: string; name: string } | null;
   assistants: Array<{ id: string; name: string }>;
   assistSpotsLeft: number;
+  assistantCapacity: number;
 };
 
 type Instructor = { id: string; name: string };
@@ -156,11 +157,15 @@ export default function AdminClassesPage() {
     );
   }
 
-  function remove(item: AdminClass) {
+  function setCapacity(item: AdminClass, value: string) {
     return run(
       item,
-      () => api(`/api/classes/${item._id}`, { method: "DELETE" }),
-      `Removed ${item.name}.`,
+      () =>
+        api(`/api/classes/${item._id}`, {
+          method: "PATCH",
+          json: { assistantCapacity: value === "" ? null : Number(value) },
+        }),
+      `${item.name} now has ${value === "" ? "the usual number of" : value} Masters spot${value === "1" ? "" : "s"}.`,
     );
   }
 
@@ -185,7 +190,7 @@ export default function AdminClassesPage() {
       <header>
         <h2 className="text-lg font-bold">Classes</h2>
         <p className="text-sm text-ink-500">
-          Assign who teaches each class, add one-off classes, or cancel one.
+          Assign who teaches each class, add one-off classes, set Masters spots, or cancel one. Cancelled classes stay in the history.
           Instructor hours come from these classes.
         </p>
       </header>
@@ -293,25 +298,14 @@ export default function AdminClassesPage() {
                       </option>
                     ))}
                   </select>
-                  {item.source === "manual" ? (
-                    <button
-                      type="button"
-                      className="btn btn-ghost border border-slate-200"
-                      disabled={busyId === item._id}
-                      onClick={() => remove(item)}
-                    >
-                      Remove
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="btn btn-ghost border border-slate-200"
-                      disabled={busyId === item._id}
-                      onClick={() => toggleCancelled(item)}
-                    >
-                      {item.cancelled ? "Restore" : "Cancel"}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="btn btn-ghost border border-slate-200"
+                    disabled={busyId === item._id}
+                    onClick={() => toggleCancelled(item)}
+                  >
+                    {item.cancelled ? "Restore" : "Cancel"}
+                  </button>
                 </div>
                 {masters.length > 0 && !item.cancelled ? (
                   <div className="mt-3 space-y-2">
@@ -336,6 +330,24 @@ export default function AdminClassesPage() {
                         ))}
                       </div>
                     ) : null}
+                    <label className="flex items-center justify-between gap-2 text-sm text-ink-500">
+                      <span>
+                        Masters spots ({item.assistants.length} of {item.assistantCapacity} taken)
+                      </span>
+                      <select
+                        className="select w-20"
+                        aria-label={`Masters spots for ${item.name}`}
+                        value={String(item.assistantCapacity)}
+                        disabled={busyId === item._id}
+                        onChange={(event) => setCapacity(item, event.target.value)}
+                      >
+                        {Array.from({ length: 11 }, (_, n) => (
+                          <option key={n} value={String(n)}>
+                            {n}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     {item.assistSpotsLeft > 0 ? (
                       <select
                         className="select w-full"

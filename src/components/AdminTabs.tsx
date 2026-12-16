@@ -5,11 +5,13 @@ import { usePathname } from "next/navigation";
 
 const TABS = [
   { href: "/admin", label: "Overview" },
+  { href: "/admin/coverage", label: "Coverage" },
   { href: "/admin/classes", label: "Classes" },
   { href: "/admin/reports", label: "Reports" },
   { href: "/admin/timesheets", label: "Hours" },
-  { href: "/admin/masters", label: "Masters" },
+  { href: "/admin/masters", label: "Masters & rules" },
   { href: "/admin/users", label: "People" },
+  { href: "/admin/history", label: "History" },
   { href: "/admin/sync", label: "Sync" },
 ];
 

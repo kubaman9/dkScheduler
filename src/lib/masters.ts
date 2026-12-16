@@ -3,6 +3,7 @@ import { env } from "./env";
 import { ClassSession } from "./models/ClassSession";
 import { Setting } from "./models/Setting";
 import { User } from "./models/User";
+import { withRole } from "./roles";
 import { localDateTimeToUtc, pad, toLocalDateString } from "./time";
 
 export const MASTERS_REQUIREMENT_KEY = "mastersMonthlyAssists";
@@ -45,20 +46,31 @@ export function monthRange(now: Date = new Date(), offset = 0): MonthRange {
   };
 }
 
-export type AssistLine = { id: string; name: string; date: string; startTime: string; done: boolean };
+export type AssistLine = {
+  id: string;
+  name: string;
+  date: string;
+  startTime: string;
+  /** The class has ended. */
+  done: boolean;
+  /** What an admin recorded: attended, no-show, excused, or null if not checked yet. */
+  check: string | null;
+};
 
 export type MastersProgress = {
   userId: string;
   name: string;
   email: string;
-  /** Assists in classes that have already ended this month. */
+  /** Assists an admin confirmed as attended this month. Only these count. */
   done: number;
+  /** Finished classes still waiting for an attendance check. */
+  awaitingCheck: number;
   /** Assists signed up for later this month. */
   upcoming: number;
   required: number;
   /** done >= required */
   met: boolean;
-  /** done + upcoming >= required */
+  /** done + awaitingCheck + upcoming >= required */
   onTrack: boolean;
   lines: AssistLine[];
 };
@@ -73,7 +85,7 @@ export async function loadMastersProgress(
   userIds: Types.ObjectId[] | "all",
   now: Date = new Date(),
 ): Promise<MastersProgress[]> {
-  const userFilter: Record<string, unknown> = { role: "masters", active: true };
+  const userFilter: Record<string, unknown> = { active: true, ...withRole("masters") };
   if (userIds !== "all") userFilter._id = { $in: userIds };
   const members = await User.find(userFilter).select("name email").sort({ name: 1 }).lean();
   if (members.length === 0) return [];
@@ -83,7 +95,7 @@ export async function loadMastersProgress(
     cancelled: { $ne: true },
     startsAt: { $gte: range.start, $lt: range.endExclusive },
   })
-    .select("name date startTime endsAt assistantIds")
+    .select("name date startTime endsAt assistantIds attendance")
     .sort({ startsAt: 1 })
     .lean();
 
@@ -95,18 +107,22 @@ export async function loadMastersProgress(
       date: c.date,
       startTime: c.startTime,
       done: c.endsAt < now,
+      check: c.attendance?.assistants?.find((a) => a.userId.equals(member._id))?.status ?? null,
     }));
-    const done = lines.filter((l) => l.done).length;
-    const upcoming = lines.length - done;
+    // No credit without a confirmed "attended".
+    const done = lines.filter((l) => l.done && l.check === "attended").length;
+    const awaitingCheck = lines.filter((l) => l.done && !l.check).length;
+    const upcoming = lines.filter((l) => !l.done).length;
     return {
       userId: String(member._id),
       name: member.name,
       email: member.email,
       done,
+      awaitingCheck,
       upcoming,
       required,
       met: done >= required,
-      onTrack: done + upcoming >= required,
+      onTrack: done + awaitingCheck + upcoming >= required,
       lines,
     };
   });

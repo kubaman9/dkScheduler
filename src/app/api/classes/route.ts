@@ -1,6 +1,7 @@
-import { ApiError, handle, jsonOk, objectId, parseBody, parseQuery, requireAdmin, requireMember } from "@/lib/api";
+import { ApiError, handle, isAdminUser, jsonOk, objectId, parseBody, parseQuery, requireAdmin, requireMember } from "@/lib/api";
+import { audit } from "@/lib/audit";
 import { User } from "@/lib/models/User";
-import { MAX_ASSISTANTS_PER_CLASS } from "@/lib/masters";
+import { getRules, insideWindow } from "@/lib/rules";
 import { dbConnect } from "@/lib/mongodb";
 import { ClassSession } from "@/lib/models/ClassSession";
 import { classCreateSchema, classListQuerySchema } from "@/lib/validation";
@@ -33,6 +34,17 @@ export type ClassListItem = {
   assisting: boolean;
   /** Assistant spots left. */
   assistSpotsLeft: number;
+  assistantCapacity: number;
+  /** Open cover request on this shift. Instructors other than the teacher can accept it. */
+  coverage: { requestedBy: string; reason: string; urgent: boolean } | null;
+  /** The viewer asked to drop this assist and an admin hasn't decided yet. */
+  dropPending: boolean;
+  /** The class is inside the instructor no-drop window (cover only). */
+  insideTeachWindow: boolean;
+  /** The class is inside the Masters Club drop window (admin approves). */
+  insideAssistWindow: boolean;
+  /** Number of Masters Club late-drop requests waiting (admins only). */
+  dropRequests: number;
 };
 
 /**
@@ -65,7 +77,17 @@ export const GET = handle(async (request: Request) => {
   }
 
   const sessions = await ClassSession.find(filter).sort({ startsAt: 1 }).limit(query.limit).lean();
-  const assistantIds = [...new Set(sessions.flatMap((s) => (s.assistantIds ?? []).map(String)))];
+  const rules = await getRules();
+  const admin = isAdminUser(viewer);
+  const now = new Date();
+  const assistantIds = [
+    ...new Set(
+      sessions.flatMap((s) => [
+        ...(s.assistantIds ?? []).map(String),
+        ...(s.coverageRequest ? [String(s.coverageRequest.requestedBy)] : []),
+      ]),
+    ),
+  ];
   const assistantUsers = assistantIds.length
     ? await User.find({ _id: { $in: assistantIds } }).select("name").lean()
     : [];
@@ -73,8 +95,9 @@ export const GET = handle(async (request: Request) => {
   const items: ClassListItem[] = sessions.map((session) => {
     const assistants = (session.assistantIds ?? []).map((id) => ({
       id: String(id),
-      name: assistantNames.get(String(id)) ?? "Unknown",
+      name: assistantNames.get(String(id)) ?? "Removed account",
     }));
+    const capacity = session.assistantCapacity ?? rules.assistantsPerClass;
     return {
       _id: String(session._id),
       name: session.name,
@@ -93,7 +116,19 @@ export const GET = handle(async (request: Request) => {
       teaching: Boolean(session.teacherId && String(session.teacherId) === viewer.id),
       assistants,
       assisting: assistants.some((a) => a.id === viewer.id),
-      assistSpotsLeft: Math.max(0, MAX_ASSISTANTS_PER_CLASS - assistants.length),
+      assistSpotsLeft: Math.max(0, capacity - assistants.length),
+      assistantCapacity: capacity,
+      coverage: session.coverageRequest
+        ? {
+            requestedBy: assistantNames.get(String(session.coverageRequest.requestedBy)) ?? session.instructor ?? "",
+            reason: session.coverageRequest.reason ?? "",
+            urgent: Boolean(session.coverageRequest.urgent),
+          }
+        : null,
+      dropPending: (session.dropRequests ?? []).some((r) => String(r.userId) === viewer.id),
+      insideTeachWindow: insideWindow(session.startsAt, rules.instructorDropHours, now),
+      insideAssistWindow: insideWindow(session.startsAt, rules.mastersDropHours, now),
+      dropRequests: admin ? (session.dropRequests ?? []).length : 0,
     };
   });
 
@@ -102,7 +137,7 @@ export const GET = handle(async (request: Request) => {
 
 /** POST /api/classes — admin-created custom class, optionally with an instructor. */
 export const POST = handle(async (request: Request) => {
-  await requireAdmin();
+  const viewer = await requireAdmin();
   const body = await parseBody(request, classCreateSchema);
   const timeZone = env.gymTimezone;
 
@@ -130,6 +165,13 @@ export const POST = handle(async (request: Request) => {
     dayOfWeek: localDayOfWeek(startsAt, timeZone),
     timezone: timeZone,
     detailsOverridden: true,
+  });
+  await audit({
+    actor: viewer,
+    action: "class.create",
+    cls: session,
+    target: teacher,
+    after: { name: session.name, teacher: teacher?.name ?? null },
   });
 
   return jsonOk({ _id: String(session._id), name: session.name, startsAt: session.startsAt }, 201);

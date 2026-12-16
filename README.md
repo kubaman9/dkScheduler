@@ -235,16 +235,20 @@ tests/                 unit tests + fixtures + e2e/
 | `GET/POST /api/bootstrap-admin` | token | First admin only |
 | `GET /api/classes` | anyone signed in | Schedule with who teaches, who assists and each class's hours |
 | `POST /api/classes` | admin | Manual one-off class |
-| `GET/PATCH/DELETE /api/classes/:id` | staff / admin | Edit details, cancel, remove an added class |
-| `POST/DELETE /api/classes/:id/teach` | staff/admin | Sign up to teach / drop; admins pass `teacherId` to assign |
-| `POST/DELETE /api/classes/:id/assist` | masters/admin | Assist / stop assisting; admins pass `userId` |
+| `GET/PATCH/DELETE /api/classes/:id` | staff / admin | Edit details, Masters spots (`assistantCapacity`), cancel. Nothing is hard-deleted; DELETE cancels |
+| `POST/DELETE /api/classes/:id/teach` | staff/admin | Sign up to teach / drop; admins pass `teacherId` to assign. Inside the instructor drop window (48 h) instructors get 409 and ask for cover instead |
+| `POST /api/classes/:id/coverage` | staff/admin | `action`: `request` (with `reason`, `urgent`), `withdraw`, `accept` (another instructor covers), `approve-drop` (admin releases the class) |
+| `POST/DELETE/PATCH /api/classes/:id/assist` | masters/admin | Assist / stop assisting; admins pass `userId`. Inside the Masters drop window a drop becomes a request; admins PATCH `{userId, decision: approve\|deny}` |
+| `PUT /api/admin/classes/:id/attendance` | admin | After a class starts: instructor `attended\|no-show\|excused`, actual minutes, each assistant's status, note |
+| `GET /api/admin/coverage?from&to&type&status&person` | admin | Teaching and Masters slots in one list with what needs an admin |
+| `GET /api/admin/history?kind&person&before` | admin | Audit log, newest first |
 | `GET /api/masters?offset=` | masters/admin | Assists this month vs the requirement (members see only themselves) |
-| `GET/PATCH /api/admin/settings` | admin | `mastersMonthlyAssists` (0–31) |
+| `GET/PATCH /api/admin/settings` | admin | Scheduling rules: `instructorDropHours`, `mastersDropHours`, `mastersMonthlyAssists`, `mastersMonthlyMax`, `assistantsPerClass`; response lists which are still `proposed` |
 | `GET /api/instructors` | staff/admin | Active instructors for assign menus |
 | `POST /api/admin/sync/website` | admin | Sync from DK's website (`{"dryRun": true}` previews) |
 | `GET /api/timesheets` | staff/admin | Shifts + totals for a pay period |
 | `GET /api/timesheets/export` | admin | Payroll CSV |
-| `GET /api/admin/reports?type=hours\|classes\|masters&preset=pay\|lastpay\|month\|lastmonth\|custom[&from&to][&format=csv]` | admin | Reports as JSON or CSV (custom ranges up to 366 days) |
+| `GET /api/admin/reports?type=hours\|classes\|masters\|coverage&preset=pay\|lastpay\|month\|lastmonth\|custom[&from&to][&format=csv]` | admin | Reports as JSON or CSV (custom ranges up to 366 days) |
 | `GET/PATCH /api/admin/users…` | admin | Roles, deactivation |
 | `GET/POST /api/admin/sync` | admin | Config + logs / run now |
 | `GET /api/cron/sync-classes` | cron secret | Vercel cron entry point |
@@ -257,9 +261,10 @@ Every route validates its input with zod and returns `{ error, details? }` JSON 
 
 | Collection | Fields |
 | --- | --- |
-| `users` | `name, email (unique), passwordHash, role, phone, active, timestamps` |
-| `classsessions` | `sourceId (unique), source, name, description, instructor, teacherId, assistantIds[], location, startsAt/endsAt, date, startTime, endTime, dayOfWeek, timezone, maxCapacity, sourceCapacity, capacityOverridden, detailsOverridden, waitlistEnabled, cancelled, lastSeenAt, lastSyncedAt, sourceUrl` |
-| `settings` | `key (unique), value` (holds `mastersMonthlyAssists`) |
+| `users` | `name, email (unique), passwordHash, role, roles[] (extra roles on the same login), phone, active, timestamps` |
+| `classsessions` | `sourceId (unique), source, name, description, instructor, teacherId, assistantIds[], location, startsAt/endsAt, date, startTime, endTime, dayOfWeek, timezone, maxCapacity, sourceCapacity, capacityOverridden, detailsOverridden, waitlistEnabled, cancelled, assistantCapacity, coverageRequest, dropRequests[], attendance, lastSeenAt, lastSyncedAt, sourceUrl` |
+| `auditlogs` | `at, actorId, actorName, action, classId, classLabel, targetUserId, targetName, before, after, reason` |
+| `settings` | `key (unique), value` (holds the scheduling rules) |
 | `synclogs` | `ranAt, finishedAt, durationMs, strategy, trigger, triggeredBy, status, classesFound/Created/Updated/Unchanged, requestCount, warnings[], error` |
 
 ---

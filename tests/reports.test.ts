@@ -34,23 +34,33 @@ const people: ReportPerson[] = [
 const peopleMap = new Map(people.map((p) => [p.id, p]));
 
 const classes: ReportClass[] = [
-  cls("Kids Karate", "2026-12-02T23:00:00Z", { teacherId: "a", assistantIds: ["m1"] }),
+  cls("Kids Karate", "2026-12-02T23:00:00Z", {
+    teacherId: "a",
+    assistantIds: ["m1"],
+    attendance: { teacher: "attended", actualMinutes: 50, assistants: [{ userId: "m1", status: "attended" }] },
+  }),
   cls("Kids Karate", "2026-12-09T23:00:00Z", { teacherId: "a" }, 1.5),
   cls("Kids Karate", "2026-12-16T23:00:00Z", { teacherId: "a", assistantIds: ["m1", "m2"] }),
-  cls("Kickboxing", "2026-12-03T00:00:00Z", { teacherId: "b" }),
+  cls("Kickboxing", "2026-12-03T00:00:00Z", {
+    teacherId: "b",
+    attendance: { teacher: "attended", actualMinutes: null, assistants: [] },
+  }),
   cls("Kickboxing", "2026-12-17T00:00:00Z"),
   cls("Kickboxing", "2026-12-10T00:00:00Z", { teacherId: "b", cancelled: true, assistantIds: ["m2"] }),
 ];
 
-test("hours report splits taught from scheduled and skips cancelled classes", () => {
+test("hours report pays confirmed time, flags unchecked classes and skips cancelled ones", () => {
   const report = buildHoursReport(classes, peopleMap, range, now);
   assert.equal(report.kind, "hours");
   assert.deepEqual(report.columns.slice(0, 2), ["Instructor", "Email"]);
   // Sorted by name: Chris, then Sam.
-  assert.deepEqual(report.rows[0], ["Chris Park", "chris@example.com", 1, "1.00", 0, "0.00"]);
-  assert.deepEqual(report.rows[1], ["Sam Rivera", "sam@example.com", 2, "2.50", 1, "1.00"]);
-  assert.deepEqual(report.total, ["Total", "", 3, "3.50", 1, "1.00"]);
-  assert.equal(report.summary.find((s) => s.label === "Hours taught")?.value, "3.50");
+  assert.deepEqual(report.rows[0], ["Chris Park", "chris@example.com", 1, "1.00", "1.00", 0, "0.00"]);
+  // Sam's first class was checked at 50 minutes; the second is still waiting for a check.
+  assert.deepEqual(report.rows[1], ["Sam Rivera", "sam@example.com", 2, "2.50", "0.83", 1, "1.00"]);
+  assert.deepEqual(report.total, ["Total", "", 3, "3.50", "1.83", 1, "1.00"]);
+  assert.equal(report.summary.find((s) => s.label === "Hours held")?.value, "3.50");
+  assert.equal(report.summary.find((s) => s.label === "Confirmed hours")?.value, "1.83");
+  assert.match(report.note, /1 finished class still needs an attendance check/);
   assert.equal(report.label, "2026-12-01 to 2026-12-31");
 });
 
@@ -62,13 +72,13 @@ test("classes report counts runs, coverage and cancellations per class", () => {
   assert.match(report.note, /1 upcoming class still needs an instructor/);
 });
 
-test("masters report counts assists per active member only", () => {
+test("masters report credits only confirmed assists, for active members only", () => {
   const report = buildMastersReport(classes, people, range, 2, now);
   assert.deepEqual(report.rows, [
-    ["Alex Novak", "alex@example.com", 1, 1, 2],
-    ["Taylor Brooks", "taylor@example.com", 0, 1, 1],
+    ["Alex Novak", "alex@example.com", 1, 0, 0, 1],
+    ["Taylor Brooks", "taylor@example.com", 0, 0, 0, 1],
   ]);
-  assert.deepEqual(report.total, ["Total", "", 1, 2, 3]);
+  assert.deepEqual(report.total, ["Total", "", 1, 0, 0, 2]);
   assert.equal(report.summary.find((s) => s.label === "With none")?.value, "0");
 });
 

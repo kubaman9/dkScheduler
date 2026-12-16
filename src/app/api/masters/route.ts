@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
-import { handle, jsonOk, parseQuery, requireMember } from "@/lib/api";
+import { handle, isAdminUser, jsonOk, parseQuery, requireMember } from "@/lib/api";
+import { hasRole } from "@/lib/roles";
 import { getMastersRequirement, loadMastersProgress, monthRange } from "@/lib/masters";
 import { mastersQuerySchema } from "@/lib/validation";
 
@@ -12,7 +13,10 @@ export const GET = handle(async (request: Request) => {
   const query = parseQuery(request, mastersQuerySchema);
   const range = monthRange(new Date(), query.offset);
   const required = await getMastersRequirement();
-  const scope = viewer.role === "admin" ? "all" : [new Types.ObjectId(viewer.id)];
-  const members = viewer.role === "staff" ? [] : await loadMastersProgress(range, required, scope);
+  // ?scope=me lets an admin who is also in the Masters Club see just their own progress.
+  const mine = new URL(request.url).searchParams.get("scope") === "me";
+  const scope = isAdminUser(viewer) && !mine ? "all" : [new Types.ObjectId(viewer.id)];
+  const allowed = isAdminUser(viewer) || hasRole(viewer.roles, "masters");
+  const members = allowed ? await loadMastersProgress(range, required, scope) : [];
   return jsonOk({ month: range.month, label: range.label, required, members });
 });

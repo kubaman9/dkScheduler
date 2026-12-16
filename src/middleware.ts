@@ -1,6 +1,12 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { withAuth, type NextRequestWithAuth } from "next-auth/middleware";
-import { getToken } from "next-auth/jwt";
+import { getToken, type JWT } from "next-auth/jwt";
+import { canAssist, canTeach, hasRole } from "@/lib/roles";
+
+function rolesOf(token: JWT | null): string[] {
+  if (!token) return [];
+  return token.roles?.length ? token.roles : token.role ? [token.role] : [];
+}
 
 /**
  * Route-level gate. Runs on the edge and only reads the JWT — the API routes
@@ -18,7 +24,7 @@ const pageMiddleware = withAuth({
       const path = req.nextUrl.pathname;
       if (!token?.id) return false;
       // Masters Club members assist classes; hours pages are for instructors and admins.
-      return pageAllowed(token.role, path);
+      return pageAllowed(rolesOf(token), path);
     },
   },
 });
@@ -30,21 +36,21 @@ async function apiMiddleware(request: NextRequest) {
   if (!token?.id) {
     return NextResponse.json({ error: "You must be signed in." }, { status: 401 });
   }
-  if (path.startsWith("/api/admin") && token.role !== "admin") {
+  const roles = rolesOf(token);
+  if (path.startsWith("/api/admin") && !hasRole(roles, "admin")) {
     return NextResponse.json({ error: "You do not have permission to do that." }, { status: 403 });
   }
   const staffOnly = path.startsWith("/api/timesheets") || path.startsWith("/api/instructors");
-  if (staffOnly && token.role !== "staff" && token.role !== "admin") {
+  if (staffOnly && !canTeach(roles)) {
     return NextResponse.json({ error: "You do not have permission to do that." }, { status: 403 });
   }
   return NextResponse.next();
 }
 
-function pageAllowed(role: unknown, path: string): boolean {
-  if (path.startsWith("/admin")) return role === "admin";
-  const staff = role === "staff" || role === "admin";
-  if (path.startsWith("/timesheet")) return staff;
-  return staff || role === "masters";
+function pageAllowed(roles: string[], path: string): boolean {
+  if (path.startsWith("/admin")) return hasRole(roles, "admin");
+  if (path.startsWith("/timesheet")) return canTeach(roles);
+  return canTeach(roles) || canAssist(roles);
 }
 
 export default async function middleware(request: NextRequest, event: NextFetchEvent) {
@@ -55,7 +61,7 @@ export default async function middleware(request: NextRequest, event: NextFetchE
   // Signed in but not allowed on this page (e.g. a Masters Club member opening
   // /timesheet): send them home rather than back to the sign-in form.
   const token = await getToken({ req: request });
-  if (token?.id && !pageAllowed(token.role, path)) {
+  if (token?.id && !pageAllowed(rolesOf(token), path)) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }
   return pageMiddleware(request as NextRequestWithAuth, event);

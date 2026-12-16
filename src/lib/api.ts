@@ -4,9 +4,20 @@ import { Types } from "mongoose";
 import type { ZodType } from "zod";
 import { authOptions } from "./auth";
 import type { UserRole } from "./models/User";
+import { hasRole } from "./roles";
 import { dbConnect } from "./mongodb";
 
-export type SessionUser = { id: string; role: UserRole; name?: string | null; email?: string | null };
+export type SessionUser = {
+  id: string;
+  /** Main role, used for labels. */
+  role: UserRole;
+  /** Every role this login holds. Check permissions against this. */
+  roles: UserRole[];
+  name?: string | null;
+  email?: string | null;
+};
+
+export const isAdminUser = (user: { roles: readonly string[] }) => hasRole(user.roles, "admin");
 
 /** Thrown by the helpers below; `handle()` turns it into a JSON response. */
 export class ApiError extends Error {
@@ -58,6 +69,7 @@ export async function currentUser(): Promise<SessionUser | null> {
   return {
     id: session.user.id,
     role: session.user.role,
+    roles: session.user.roles?.length ? session.user.roles : [session.user.role],
     name: session.user.name,
     email: session.user.email,
   };
@@ -73,7 +85,7 @@ export async function requireUser(): Promise<SessionUser> {
 
 export async function requireRole(...roles: UserRole[]): Promise<SessionUser> {
   const user = await requireUser();
-  if (!roles.includes(user.role)) {
+  if (!roles.some((role) => user.roles.includes(role))) {
     throw new ApiError(403, "You do not have permission to do that.");
   }
   return user;
