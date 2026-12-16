@@ -71,7 +71,7 @@ const FIELD_NAMES: Record<string, string> = {
   status: "status",
 };
 
-function niceClassLabel(label: string | undefined): string | undefined {
+function niceClassLabel(label: string | null | undefined): string | null | undefined {
   if (!label) return label;
   return label.replace(/(\d{4})-(\d{2})-(\d{2})/, (_m, y, mo, d) =>
     new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(
