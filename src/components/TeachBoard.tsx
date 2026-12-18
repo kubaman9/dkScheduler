@@ -176,7 +176,7 @@ export function TeachBoard({ mode }: { mode: Mode }) {
     run(
       item,
       () => post(`/api/classes/${item._id}/teach`, { as: "extra" }),
-      `You're teaching ${item.name} with ${item.teacher?.name ?? "the lead"}.`,
+      `You're teaching ${item.name} with ${joinNames([item.teacher?.name ?? "the lead", ...item.coTeachers.map((c) => c.name)])}.`,
     );
 
   const leave = (item: ClassItem) =>
