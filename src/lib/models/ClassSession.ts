@@ -20,6 +20,11 @@ const ClassSessionSchema = new Schema(
      * from the classes they teach, so there is no separate time clock.
      */
     teacherId: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
+    /**
+     * Extra instructors teaching alongside the lead. Each one gets the class
+     * hours on their own timesheet, just like the lead.
+     */
+    coTeacherIds: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [], index: true },
     /** Masters Club members signed up to assist this occurrence. */
     assistantIds: { type: [{ type: Schema.Types.ObjectId, ref: "User" }], default: [], index: true },
     location: { type: String, default: "", maxlength: 200 },
@@ -69,6 +74,19 @@ const ClassSessionSchema = new Schema(
           teacher: { type: String, enum: ["attended", "no-show", "excused", null], default: null },
           /** Minutes actually worked when different from the scheduled length. */
           actualMinutes: { type: Number, default: null, min: 0, max: 1440 },
+          /** The same check for each extra instructor. */
+          coTeachers: {
+            type: [
+              new Schema(
+                {
+                  userId: { type: Schema.Types.ObjectId, ref: "User", required: true },
+                  status: { type: String, enum: ["attended", "no-show", "excused"], required: true },
+                },
+                { _id: false },
+              ),
+            ],
+            default: [],
+          },
           assistants: {
             type: [
               new Schema(

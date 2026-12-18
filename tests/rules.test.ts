@@ -38,6 +38,7 @@ const item = (over: Partial<CoverageItem>): CoverageItem => {
     startsAt: "2026-12-17T00:25:00Z",
     endsAt: "2026-12-17T01:25:00Z",
     hours: 1,
+    coTeachers: [],
     ended: false,
     teacher: { id: "a", name: "Sam" },
     coverageRequest: null,

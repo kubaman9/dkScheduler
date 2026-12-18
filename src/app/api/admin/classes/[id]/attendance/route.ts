@@ -17,11 +17,16 @@ export const PUT = handle(async (request: Request, context: Context) => {
   const body = await parseBody(request, attendanceSchema);
 
   const cls = await ClassSession.findById(classId)
-    .select("name date startTime startsAt endsAt teacherId assistantIds attendance")
+    .select("name date startTime startsAt endsAt teacherId coTeacherIds assistantIds attendance")
     .lean();
   if (!cls) throw new ApiError(404, "Class not found.");
   if (cls.startsAt > new Date()) throw new ApiError(409, "You can record attendance once the class has started.");
   if (body.teacher && !cls.teacherId) throw new ApiError(400, "Nobody was assigned to teach that class.");
+
+  const coSet = new Set((cls.coTeacherIds ?? []).map(String));
+  for (const t of body.coTeachers) {
+    if (!coSet.has(t.userId)) throw new ApiError(400, "Someone in that list wasn't teaching the class.");
+  }
 
   const assistantSet = new Set((cls.assistantIds ?? []).map(String));
   for (const a of body.assistants) {
@@ -32,7 +37,9 @@ export const PUT = handle(async (request: Request, context: Context) => {
     checkedAt: new Date(),
     checkedBy: objectId(viewer.id),
     teacher: cls.teacherId ? body.teacher : null,
-    actualMinutes: body.teacher === "attended" ? body.actualMinutes : null,
+    actualMinutes:
+      body.teacher === "attended" || body.coTeachers.some((t) => t.status === "attended") ? body.actualMinutes : null,
+    coTeachers: body.coTeachers.map((t) => ({ userId: objectId(t.userId), status: t.status })),
     assistants: body.assistants.map((a) => ({ userId: objectId(a.userId), status: a.status })),
     note: body.note,
   };
@@ -42,9 +49,19 @@ export const PUT = handle(async (request: Request, context: Context) => {
     action: "attendance.record",
     cls,
     before: cls.attendance
-      ? { teacher: cls.attendance.teacher, actualMinutes: cls.attendance.actualMinutes, assistants: cls.attendance.assistants?.length ?? 0 }
+      ? {
+          teacher: cls.attendance.teacher,
+          actualMinutes: cls.attendance.actualMinutes,
+          coTeachers: cls.attendance.coTeachers?.length ?? 0,
+          assistants: cls.attendance.assistants?.length ?? 0,
+        }
       : null,
-    after: { teacher: attendance.teacher, actualMinutes: attendance.actualMinutes, assistants: attendance.assistants.length },
+    after: {
+      teacher: attendance.teacher,
+      actualMinutes: attendance.actualMinutes,
+      coTeachers: attendance.coTeachers.length,
+      assistants: attendance.assistants.length,
+    },
     reason: body.note,
   });
   return jsonOk({ _id: id, attendance: { teacher: attendance.teacher, actualMinutes: attendance.actualMinutes } });

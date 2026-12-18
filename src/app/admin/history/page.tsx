@@ -31,6 +31,10 @@ const VERBS: Record<string, string> = {
   "teach.assign": "assigned",
   "teach.drop": "dropped",
   "teach.unassign": "unassigned",
+  "teach.join": "joined as an extra instructor on",
+  "teach.leave": "stopped co-teaching",
+  "teach.add-extra": "added an extra instructor to",
+  "teach.remove-extra": "took an extra instructor off",
   "coverage.request": "asked for cover on",
   "coverage.withdraw": "took back",
   "coverage.accept": "covered",
@@ -62,6 +66,8 @@ function when(iso: string): string {
 
 const FIELD_NAMES: Record<string, string> = {
   teacher: "instructor",
+  coTeachers: "extra instructors checked",
+  extraInstructors: "extra instructors",
   actualMinutes: "minutes taught",
   assistants: "Masters checked",
   assistantCapacity: "Masters spots",

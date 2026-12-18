@@ -260,6 +260,12 @@ async function run() {
   res = await admin.json(teachUrl, { method: "POST", body: JSON.stringify({ teacherId: staffId }) });
   check("admin assigns an instructor", res.status === 200 && res.body.teacher?.id === staffId, JSON.stringify(res.body));
 
+  res = await admin.json(teachUrl, { method: "POST", body: JSON.stringify({ teacherId: adminUser._id, as: "extra" }) });
+  check("admin adds a second instructor to the class", res.status === 200 && res.body.extra === true, JSON.stringify(res.body));
+
+  res = await admin.json(`${teachUrl}?userId=${adminUser._id}`, { method: "DELETE" });
+  check("admin takes the extra instructor off", res.status === 200 && res.body.removed === String(adminUser._id), JSON.stringify(res.body));
+
   console.log("\n[custom classes]");
   const tomorrow = day(1);
   res = await admin.json("/api/classes", {

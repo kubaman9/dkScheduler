@@ -16,6 +16,7 @@ type Item = {
   hours: number;
   ended: boolean;
   teacher: { id: string; name: string } | null;
+  coTeachers: Array<{ id: string; name: string; status: string | null }>;
   coverageRequest: { name: string; reason: string; urgent: boolean; requestedAt: string } | null;
   assistants: Array<{ id: string; name: string; status: string | null }>;
   assistantCapacity: number;
@@ -213,8 +214,11 @@ export function CoverageBoard({ initialStatus }: { initialStatus: Status }) {
             </div>
 
             <p className="mt-2 text-sm">
-              <span className="text-ink-500">Instructor: </span>
-              <span className="font-medium">{item.teacher?.name ?? "Nobody yet"}</span>
+              <span className="text-ink-500">{item.coTeachers.length ? "Instructors: " : "Instructor: "}</span>
+              <span className="font-medium">
+                {item.teacher?.name ?? "Nobody yet"}
+                {item.coTeachers.length ? `, ${item.coTeachers.map((c) => c.name).join(", ")}` : ""}
+              </span>
             </p>
             {item.assistants.length > 0 || kind === "assist" ? (
               <p className="text-sm">
@@ -249,7 +253,9 @@ export function CoverageBoard({ initialStatus }: { initialStatus: Status }) {
                       run(
                         item._id,
                         () => api(`/api/classes/${item._id}/coverage`, { method: "POST", json: { action: "approve-drop" } }),
-                        `${item.name} is open now, so anyone can pick it up.`,
+                        item.coTeachers.length
+                          ? `${item.coTeachers[0].name} leads ${item.name} now.`
+                          : `${item.name} is open now, so anyone can pick it up.`,
                       )
                     }
                   >
@@ -323,12 +329,15 @@ export function CoverageBoard({ initialStatus }: { initialStatus: Status }) {
             {item.attendance ? (
               <p className="mt-2 text-xs text-ink-500">
                 Checked: instructor {item.attendance.teacher ?? "not recorded"}
+                {item.coTeachers.length
+                  ? `, ${item.coTeachers.map((c) => `${c.name} ${c.status ?? "not recorded"}`).join(", ")}`
+                  : ""}
                 {item.attendance.actualMinutes != null ? `, ${item.attendance.actualMinutes} min` : ""}
                 {item.attendance.note ? ` · ${item.attendance.note}` : ""}
               </p>
             ) : null}
 
-            {item.ended && (item.teacher || item.assistants.length) ? (
+            {item.ended && (item.teacher || item.coTeachers.length || item.assistants.length) ? (
               checking === item._id ? (
                 <AttendanceForm
                   item={item}
@@ -395,6 +404,7 @@ function AssignSelect({
 type AttendancePayload = {
   teacher: string | null;
   actualMinutes: number | null;
+  coTeachers: Array<{ userId: string; status: string }>;
   assistants: Array<{ userId: string; status: string }>;
   note: string;
 };
@@ -439,6 +449,10 @@ function AttendanceForm({
   const scheduledMinutes = Math.round(item.hours * 60);
   const [teacher, setTeacher] = useState<string | null>(item.attendance?.teacher ?? (item.teacher ? "attended" : null));
   const [minutes, setMinutes] = useState(String(item.attendance?.actualMinutes ?? scheduledMinutes));
+  const [coTeachers, setCoTeachers] = useState<Record<string, string>>(
+    Object.fromEntries(item.coTeachers.map((c) => [c.id, c.status ?? "attended"])),
+  );
+  const anyInstructorHere = teacher === "attended" || Object.values(coTeachers).includes("attended");
   const [assistants, setAssistants] = useState<Record<string, string>>(
     Object.fromEntries(item.assistants.map((a) => [a.id, a.status ?? "attended"])),
   );
@@ -452,7 +466,13 @@ function AttendanceForm({
             <span className="text-sm font-medium">{item.teacher.name}</span>
             <Choice value={teacher} onChange={setTeacher} />
           </div>
-          {teacher === "attended" ? (
+          {item.coTeachers.map((c) => (
+            <div key={c.id} className="flex items-center justify-between gap-2">
+              <span className="text-sm font-medium">{c.name}</span>
+              <Choice value={coTeachers[c.id]} onChange={(v) => setCoTeachers({ ...coTeachers, [c.id]: v })} />
+            </div>
+          ))}
+          {anyInstructorHere ? (
             <label className="flex items-center justify-between gap-2 text-sm">
               <span className="text-ink-500">Minutes taught (scheduled {scheduledMinutes})</span>
               <input
@@ -483,7 +503,8 @@ function AttendanceForm({
           onClick={() =>
             onSave({
               teacher: item.teacher ? teacher : null,
-              actualMinutes: item.teacher && teacher === "attended" && minutes !== "" ? Number(minutes) : null,
+              actualMinutes: item.teacher && anyInstructorHere && minutes !== "" ? Number(minutes) : null,
+              coTeachers: Object.entries(coTeachers).map(([userId, status]) => ({ userId, status })),
               assistants: Object.entries(assistants).map(([userId, status]) => ({ userId, status })),
               note,
             })

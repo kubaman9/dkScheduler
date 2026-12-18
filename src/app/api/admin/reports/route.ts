@@ -31,7 +31,7 @@ export const GET = handle(async (request: Request) => {
   const range = resolveReportRange(query.preset, { from: query.from, to: query.to }, now);
 
   const docs = await ClassSession.find({ startsAt: { $gte: range.start, $lt: range.endExclusive } })
-    .select("name startsAt endsAt cancelled teacherId assistantIds attendance")
+    .select("name startsAt endsAt cancelled teacherId coTeacherIds assistantIds attendance")
     .sort({ startsAt: 1 })
     .limit(10000)
     .lean();
@@ -41,12 +41,14 @@ export const GET = handle(async (request: Request) => {
     endsAt: new Date(c.endsAt),
     cancelled: Boolean(c.cancelled),
     teacherId: c.teacherId ? String(c.teacherId) : null,
+    coTeacherIds: (c.coTeacherIds ?? []).map(String),
     assistantIds: (c.assistantIds ?? []).map(String),
     attendance: c.attendance
       ? {
           teacher: c.attendance.teacher ?? null,
           actualMinutes: c.attendance.actualMinutes ?? null,
           assistants: (c.attendance.assistants ?? []).map((a) => ({ userId: String(a.userId), status: a.status })),
+          coTeachers: (c.attendance.coTeachers ?? []).map((a) => ({ userId: String(a.userId), status: a.status })),
         }
       : null,
   }));

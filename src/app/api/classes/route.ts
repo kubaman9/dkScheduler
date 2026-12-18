@@ -8,6 +8,7 @@ import { classCreateSchema, classListQuerySchema } from "@/lib/validation";
 import { env } from "@/lib/env";
 import { findTeacher } from "@/lib/teaching";
 import { addDaysToDateString, localDateTimeToUtc, localDayOfWeek, toLocalDateString } from "@/lib/time";
+import { coTeacherIdsOf } from "@/lib/instructors";
 
 export type ClassListItem = {
   _id: string;
@@ -26,8 +27,12 @@ export type ClassListItem = {
   source: string;
   /** Who is signed up to teach it, if anyone. */
   teacher: { id: string; name: string } | null;
-  /** True when the signed-in viewer is the one teaching it. */
+  /** True when the signed-in viewer is the lead instructor. */
   teaching: boolean;
+  /** Extra instructors teaching alongside the lead. */
+  coTeachers: Array<{ id: string; name: string }>;
+  /** True when the signed-in viewer is one of the extra instructors. */
+  coTeaching: boolean;
   /** Masters Club members signed up to assist. */
   assistants: Array<{ id: string; name: string }>;
   /** True when the signed-in viewer is assisting it. */
@@ -84,6 +89,7 @@ export const GET = handle(async (request: Request) => {
     ...new Set(
       sessions.flatMap((s) => [
         ...(s.assistantIds ?? []).map(String),
+        ...(s.coTeacherIds ?? []).map(String),
         ...(s.coverageRequest ? [String(s.coverageRequest.requestedBy)] : []),
       ]),
     ),
@@ -114,6 +120,8 @@ export const GET = handle(async (request: Request) => {
       source: session.source,
       teacher: session.teacherId ? { id: String(session.teacherId), name: session.instructor ?? "" } : null,
       teaching: Boolean(session.teacherId && String(session.teacherId) === viewer.id),
+      coTeachers: coTeacherIdsOf(session).map((tid) => ({ id: tid, name: assistantNames.get(tid) ?? "Removed account" })),
+      coTeaching: coTeacherIdsOf(session).includes(viewer.id),
       assistants,
       assisting: assistants.some((a) => a.id === viewer.id),
       assistSpotsLeft: Math.max(0, capacity - assistants.length),

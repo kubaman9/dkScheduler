@@ -15,6 +15,8 @@ export type CoverageItem = {
   hours: number;
   ended: boolean;
   teacher: { id: string; name: string } | null;
+  /** Extra instructors teaching alongside the lead. */
+  coTeachers: Array<{ id: string; name: string; status: string | null }>;
   coverageRequest: { name: string; reason: string; urgent: boolean; requestedAt: string } | null;
   assistants: Array<{ id: string; name: string; status: string | null }>;
   assistantCapacity: number;
@@ -53,11 +55,16 @@ export async function loadCoverage(opts: {
     cancelled: { $ne: true },
   };
   if (opts.person) {
-    filter.$or = [{ teacherId: opts.person }, { assistantIds: opts.person }, { "dropRequests.userId": opts.person }];
+    filter.$or = [
+      { teacherId: opts.person },
+      { coTeacherIds: opts.person },
+      { assistantIds: opts.person },
+      { "dropRequests.userId": opts.person },
+    ];
   }
   const classes = await ClassSession.find(filter)
     .select(
-      "name date startTime endTime startsAt endsAt teacherId instructor assistantIds assistantCapacity coverageRequest dropRequests attendance",
+      "name date startTime endTime startsAt endsAt teacherId coTeacherIds instructor assistantIds assistantCapacity coverageRequest dropRequests attendance",
     )
     .sort({ startsAt: 1 })
     .limit(1500)
@@ -66,6 +73,7 @@ export async function loadCoverage(opts: {
   const ids = new Set<string>();
   for (const c of classes) {
     if (c.teacherId) ids.add(String(c.teacherId));
+    for (const t of c.coTeacherIds ?? []) ids.add(String(t));
     for (const a of c.assistantIds ?? []) ids.add(String(a));
     for (const r of c.dropRequests ?? []) ids.add(String(r.userId));
   }
@@ -77,14 +85,20 @@ export async function loadCoverage(opts: {
     const ended = c.endsAt < now;
     const started = c.startsAt < now;
     const statusByUser = new Map((c.attendance?.assistants ?? []).map((a) => [String(a.userId), a.status]));
+    const coStatus = new Map((c.attendance?.coTeachers ?? []).map((a) => [String(a.userId), a.status]));
+    const coIds = (c.coTeacherIds ?? []).filter((t) => !c.teacherId || !t.equals(c.teacherId));
     const flags: CoverageFlag[] = [];
     if (!c.teacherId && !started) flags.push("open");
     if (c.coverageRequest) flags.push("cover");
     if (c.coverageRequest?.urgent) flags.push("urgent");
     if ((c.dropRequests ?? []).length) flags.push("drop");
-    const hasPeople = Boolean(c.teacherId) || (c.assistantIds ?? []).length > 0;
+    const hasPeople = Boolean(c.teacherId) || coIds.length > 0 || (c.assistantIds ?? []).length > 0;
     if (ended && hasPeople && !c.attendance) flags.push("check");
-    if (c.attendance?.teacher === "no-show" || (c.attendance?.assistants ?? []).some((a) => a.status === "no-show")) {
+    if (
+      c.attendance?.teacher === "no-show" ||
+      (c.attendance?.coTeachers ?? []).some((a) => a.status === "no-show") ||
+      (c.attendance?.assistants ?? []).some((a) => a.status === "no-show")
+    ) {
       flags.push("no-show");
     }
     const item: CoverageItem = {
@@ -98,6 +112,7 @@ export async function loadCoverage(opts: {
       hours: Math.round(((c.endsAt.getTime() - c.startsAt.getTime()) / 3_600_000) * 100) / 100,
       ended,
       teacher: c.teacherId ? { id: String(c.teacherId), name: nameOf(c.teacherId) } : null,
+      coTeachers: coIds.map((t) => ({ id: String(t), name: nameOf(t), status: coStatus.get(String(t)) ?? null })),
       coverageRequest: c.coverageRequest
         ? {
             name: nameOf(c.coverageRequest.requestedBy),

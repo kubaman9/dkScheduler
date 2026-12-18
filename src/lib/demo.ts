@@ -107,7 +107,10 @@ export async function demoDataMissing(now: Date = new Date()): Promise<boolean> 
   const checked = await ClassSession.exists({ sourceId: /^demo-/, attendance: { $ne: null } });
   if (!checked) return true;
   const multi = await User.exists({ email: `staff3@${DEMO_EMAIL_DOMAIN}`, roles: "masters" });
-  return !multi;
+  if (!multi) return true;
+  // Older demo data predates classes with more than one instructor.
+  const shared = await ClassSession.exists({ sourceId: /^demo-/, "coTeacherIds.0": { $exists: true } });
+  return !shared;
 }
 
 export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResult> {
@@ -134,6 +137,7 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
   });
   // Classes an admin added by hand survive the reset: unhook them from the old demo people.
   await ClassSession.updateMany({ teacherId: { $in: oldUserIds } }, { $set: { teacherId: null } });
+  await ClassSession.updateMany({ coTeacherIds: { $in: oldUserIds } }, { $pull: { coTeacherIds: { $in: oldUserIds } } });
   await ClassSession.updateMany({ assistantIds: { $in: oldUserIds } }, { $pull: { assistantIds: { $in: oldUserIds } } });
   await User.deleteMany({ _id: { $in: oldUserIds } });
 
@@ -215,11 +219,13 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
     checkedBy: unknown;
     teacher: string | null;
     actualMinutes: number | null;
+    coTeachers: Array<{ userId: unknown; status: string }>;
     assistants: Array<{ userId: unknown; status: string }>;
     note: string;
   };
   type Doc = (typeof classDocs)[number] & {
     assistantIds?: unknown[];
+    coTeacherIds?: unknown[];
     attendance?: Attendance | null;
     coverageRequest?: { requestedBy: unknown; requestedAt: Date; reason: string; urgent: boolean } | null;
     dropRequests?: Array<{ userId: unknown; requestedAt: Date; reason: string }>;
@@ -254,6 +260,30 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
   addAssist(mastersClasses.filter((d) => d.endsAt < checkedBefore && inRange(d, thisMonth.start, thisMonth.endExclusive)).at(-1), staff3._id);
   addAssist(mastersClasses.find((d) => d.startsAt > now), staff3._id);
 
+  // --- classes with more than one instructor ----------------------------------
+  // Every instructor on a class gets its hours. Nobody is put on two
+  // overlapping classes.
+  const same = (a: unknown, b: unknown) => String(a) === String(b);
+  const onIt = (d: Doc, id: unknown) =>
+    same(d.teacherId, id) || (d.coTeacherIds ?? []).some((x) => same(x, id)) || (d.assistantIds ?? []).some((x) => same(x, id));
+  const overlaps = (a: Doc, b: Doc) => a.startsAt < b.endsAt && b.startsAt < a.endsAt;
+  const addCoTeacher = (d: Doc, id: unknown) => {
+    if (!d.teacherId || onIt(d, id)) return false;
+    if (docs.some((o) => o !== d && overlaps(o, d) && onIt(o, id))) return false;
+    d.coTeacherIds = [...(d.coTeacherIds ?? []), id];
+    return true;
+  };
+  const coTeach = (pool: Doc[], id: unknown) => pool.find((d) => !same(d.teacherId, id) && addCoTeacher(d, id));
+  // Sam co-taught a class earlier this month (checked), Chris co-taught one
+  // that still needs a check, and Sam joins one later this week.
+  coTeach([...checkedThisMonth].reverse(), staff._id);
+  if (!coTeach([...recentUnchecked].reverse(), staff2._id)) coTeach([...recentUnchecked].reverse(), staff3._id);
+  const weekOut = new Date(now.getTime() + 7 * 24 * HOUR);
+  const samJoins = coTeach(
+    docs.filter((d) => d.startsAt > new Date(now.getTime() + 50 * HOUR) && d.startsAt < weekOut),
+    staff._id,
+  );
+
   // --- attendance checks -------------------------------------------------------
   let excusedOne = false;
   for (const d of docs) {
@@ -266,6 +296,7 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
       checkedBy: admin._id,
       teacher: d.teacherId ? (excuse ? "excused" : "attended") : null,
       actualMinutes: null,
+      coTeachers: (d.coTeacherIds ?? []).map((userId) => ({ userId, status: "attended" })),
       assistants: (d.assistantIds ?? []).map((userId) => ({ userId, status: "attended" })),
       note: excuse ? "Sick day, class was covered by the front desk" : "",
     };
@@ -308,6 +339,10 @@ export async function seedDemoData(now: Date = new Date()): Promise<DemoSeedResu
   if (dropCls) {
     entries.push({ actor: { id: String(taylor._id), name: taylor.name }, action: "assist.signup", cls: dropCls, target: { _id: taylor._id, name: taylor.name } });
     entries.push({ actor: { id: String(taylor._id), name: taylor.name }, action: "assist.drop-request", cls: dropCls, target: { _id: taylor._id, name: taylor.name }, reason: "Work shift moved" });
+  }
+  const joinCls = ref(samJoins);
+  if (joinCls) {
+    entries.push({ actor: { id: String(staff._id), name: staff.name }, action: "teach.join", cls: joinCls, target: { _id: staff._id, name: staff.name } });
   }
   for (const d of docs.filter((x) => x.attendance).slice(-3)) {
     const cls = ref(d);

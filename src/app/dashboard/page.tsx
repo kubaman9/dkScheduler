@@ -7,6 +7,7 @@ import { dbConnect } from "@/lib/mongodb";
 import { ClassSession } from "@/lib/models/ClassSession";
 import { formatClockTime } from "@/lib/time";
 import { loadTeachingRows, resolvePeriod } from "@/lib/teaching";
+import { teachingFilter } from "@/lib/instructors";
 import { loadMastersProgress, monthRange } from "@/lib/masters";
 import { ActionRow, RolePill, Shortcut, Stat } from "@/components/ui";
 import { canTeach, effectiveRoles, hasRole } from "@/lib/roles";
@@ -101,7 +102,7 @@ export default async function DashboardPage() {
 
   const [rows, next, open, coverAsks, teamRows, coverage] = await Promise.all([
     loadTeachingRows(period, [me], now),
-    ClassSession.find({ teacherId: me, endsAt: { $gte: now }, cancelled: { $ne: true } })
+    ClassSession.find({ ...teachingFilter(me), endsAt: { $gte: now }, cancelled: { $ne: true } })
       .sort({ startsAt: 1 })
       .limit(4)
       .lean(),

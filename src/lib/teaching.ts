@@ -1,5 +1,6 @@
 import { Types } from "mongoose";
 import { ApiError } from "./api";
+import { attendanceFor, instructorIds } from "./instructors";
 import { env } from "./env";
 import { ClassSession } from "./models/ClassSession";
 import { User } from "./models/User";
@@ -62,19 +63,27 @@ export async function loadTeachingRows(
   const filter: Record<string, unknown> = {
     startsAt: { $gte: period.start, $lt: period.endExclusive },
     cancelled: { $ne: true },
-    teacherId: teacherIds === "all" ? { $ne: null } : { $in: teacherIds },
   };
+  if (teacherIds === "all") {
+    filter.$or = [{ teacherId: { $ne: null } }, { "coTeacherIds.0": { $exists: true } }];
+  } else {
+    filter.$or = [{ teacherId: { $in: teacherIds } }, { coTeacherIds: { $in: teacherIds } }];
+  }
+  const wanted = teacherIds === "all" ? null : new Set(teacherIds.map(String));
   const classes = await ClassSession.find(filter)
-    .select("name date startTime endTime startsAt endsAt cancelled teacherId attendance")
+    .select("name date startTime endTime startsAt endsAt cancelled teacherId coTeacherIds attendance")
     .sort({ startsAt: 1 })
     .limit(5000)
     .lean();
 
   const byUser = new Map<string, typeof classes>();
+  // Every instructor on a class gets its hours, the lead and any extras.
   for (const cls of classes) {
-    const key = String(cls.teacherId);
-    if (!byUser.has(key)) byUser.set(key, []);
-    byUser.get(key)!.push(cls);
+    for (const key of instructorIds(cls)) {
+      if (wanted && !wanted.has(key)) continue;
+      if (!byUser.has(key)) byUser.set(key, []);
+      byUser.get(key)!.push(cls);
+    }
   }
 
   const users = await User.find({ _id: { $in: [...byUser.keys()] } }).select("name email").lean();
@@ -91,7 +100,7 @@ export async function loadTeachingRows(
         startsAt: c.startsAt,
         endsAt: c.endsAt,
         cancelled: c.cancelled,
-        attendance: c.attendance ? { teacher: c.attendance.teacher, actualMinutes: c.attendance.actualMinutes } : null,
+        attendance: attendanceFor(c, userId),
       })),
       now,
     );
@@ -117,4 +126,28 @@ export async function findTeacher(id: Types.ObjectId) {
     .lean();
   if (!user) throw new ApiError(400, "That person isn't an active instructor.");
   return user;
+}
+
+/** Most instructors one class can have, the lead included. */
+export const MAX_INSTRUCTORS = 6;
+
+/**
+ * The update that takes the lead instructor off a class. When extra
+ * instructors are on it, the first one becomes the lead so the class stays
+ * covered; otherwise the class goes back to needing an instructor.
+ */
+export async function leadRemoval(cls: { teacherId?: Types.ObjectId | null; coTeacherIds?: Types.ObjectId[] | null }) {
+  const next = (cls.coTeacherIds ?? []).find((id) => !cls.teacherId || !id.equals(cls.teacherId)) ?? null;
+  if (!next) {
+    return {
+      update: { $set: { teacherId: null, instructor: "", coverageRequest: null } },
+      next: null as { _id: Types.ObjectId; name: string } | null,
+    };
+  }
+  const user = await User.findById(next).select("name").lean();
+  const name = user?.name ?? "";
+  return {
+    update: { $set: { teacherId: next, instructor: name, coverageRequest: null }, $pull: { coTeacherIds: next } },
+    next: { _id: next, name },
+  };
 }

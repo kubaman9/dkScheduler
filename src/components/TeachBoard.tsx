@@ -16,6 +16,8 @@ type ClassItem = {
   cancelled: boolean;
   teacher: { id: string; name: string } | null;
   teaching: boolean;
+  coTeachers: Array<{ id: string; name: string }>;
+  coTeaching: boolean;
   assistants: Array<{ id: string; name: string }>;
   assisting: boolean;
   assistSpotsLeft: number;
@@ -113,7 +115,10 @@ export function TeachBoard({ mode }: { mode: Mode }) {
       assistMode ? !c.assisting && c.assistSpotsLeft > 0 : !c.teacher || (Boolean(c.coverage) && !c.teaching),
     [assistMode],
   );
-  const isMine = useCallback((c: ClassItem) => (assistMode ? c.assisting : c.teaching), [assistMode]);
+  const isMine = useCallback(
+    (c: ClassItem) => (assistMode ? c.assisting : c.teaching || c.coTeaching),
+    [assistMode],
+  );
 
   const counts = useMemo(
     () => ({
@@ -158,7 +163,40 @@ export function TeachBoard({ mode }: { mode: Mode }) {
     run(item, () => post(`/api/classes/${item._id}/teach`, {}), `You're teaching ${item.name}.`);
 
   const drop = (item: ClassItem) =>
-    run(item, () => api(`/api/classes/${item._id}/teach`, { method: "DELETE" }), `${item.name} is open again.`);
+    run(
+      item,
+      () => api<{ teacher?: { name: string } | null }>(`/api/classes/${item._id}/teach`, { method: "DELETE" }),
+      (result) => {
+        const next = (result as { teacher?: { name: string } | null })?.teacher;
+        return next ? `You're off ${item.name}. ${next.name} leads it now.` : `${item.name} is open again.`;
+      },
+    );
+
+  const teachToo = (item: ClassItem) =>
+    run(
+      item,
+      () => post(`/api/classes/${item._id}/teach`, { as: "extra" }),
+      `You're teaching ${item.name} with ${item.teacher?.name ?? "the lead"}.`,
+    );
+
+  const leave = (item: ClassItem) =>
+    run(item, () => api(`/api/classes/${item._id}/teach`, { method: "DELETE" }), `You're off ${item.name}.`);
+
+  const addExtra = (item: ClassItem, teacherId: string) => {
+    const name = instructors.find((i) => i.id === teacherId)?.name ?? "them";
+    return run(
+      item,
+      () => post(`/api/classes/${item._id}/teach`, { teacherId, as: "extra" }),
+      `Added ${name} to ${item.name}.`,
+    );
+  };
+
+  const removeExtra = (item: ClassItem, person: { id: string; name: string }) =>
+    run(
+      item,
+      () => api(`/api/classes/${item._id}/teach?userId=${encodeURIComponent(person.id)}`, { method: "DELETE" }),
+      `Took ${person.name} off ${item.name}.`,
+    );
 
   const askCover = (item: ClassItem, reason: string, urgent: boolean) =>
     run(
@@ -266,6 +304,13 @@ export function TeachBoard({ mode }: { mode: Mode }) {
         </button>
       );
     }
+    if (item.coTeaching) {
+      return (
+        <button type="button" className="btn btn-ghost" disabled={busy} onClick={() => leave(item)}>
+          Leave
+        </button>
+      );
+    }
     if (item.coverage) {
       return (
         <button type="button" className="btn btn-primary" disabled={busy} onClick={() => acceptCover(item)}>
@@ -273,7 +318,11 @@ export function TeachBoard({ mode }: { mode: Mode }) {
         </button>
       );
     }
-    return null;
+    return (
+      <button type="button" className="btn btn-blue" disabled={busy} onClick={() => teachToo(item)}>
+        Teach too
+      </button>
+    );
   }
 
   return (
@@ -327,7 +376,7 @@ export function TeachBoard({ mode }: { mode: Mode }) {
                     <p className="text-sm text-ink-500">
                       {formatClockTime(item.startTime)} – {formatClockTime(item.endTime)} · {item.hours} h
                     </p>
-                    <p className="mt-1 text-sm">{teacherLine(item)}</p>
+                    <p className="mt-1 text-sm">{teacherLine(item, session?.user?.id)}</p>
                     {item.coverage && !assistMode && item.coverage.reason ? (
                       <p className="text-xs text-ink-500">&ldquo;{item.coverage.reason}&rdquo;</p>
                     ) : null}
@@ -390,22 +439,33 @@ export function TeachBoard({ mode }: { mode: Mode }) {
                 ) : null}
 
                 {isAdmin && !assistMode && instructors.length > 0 ? (
-                  <label className="mt-3 flex items-center gap-2 text-sm">
-                    <span className="shrink-0 text-ink-500">Assign</span>
-                    <select
-                      className="select py-1.5"
-                      value={item.teacher?.id ?? ""}
-                      disabled={busyId === item._id}
-                      onChange={(event) => assign(item, event.target.value)}
-                    >
-                      <option value="">Nobody yet</option>
-                      {instructors.map((person) => (
-                        <option key={person.id} value={person.id}>
-                          {person.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <div className="mt-3 space-y-2 text-sm">
+                    <label className="flex items-center gap-2">
+                      <span className="w-12 shrink-0 text-ink-500">Lead</span>
+                      <select
+                        className="select py-1.5"
+                        value={item.teacher?.id ?? ""}
+                        disabled={busyId === item._id}
+                        onChange={(event) => assign(item, event.target.value)}
+                      >
+                        <option value="">Nobody yet</option>
+                        {instructors.map((person) => (
+                          <option key={person.id} value={person.id}>
+                            {person.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {item.teacher ? (
+                      <ExtraInstructors
+                        item={item}
+                        instructors={instructors}
+                        busy={busyId === item._id}
+                        onAdd={(id) => addExtra(item, id)}
+                        onRemove={(person) => removeExtra(item, person)}
+                      />
+                    ) : null}
+                  </div>
                 ) : null}
               </li>
             ))}
@@ -416,7 +476,7 @@ export function TeachBoard({ mode }: { mode: Mode }) {
   );
 }
 
-function teacherLine(item: ClassItem) {
+function teacherLine(item: ClassItem, viewerId?: string) {
   if (!item.teacher) return <span className="font-semibold text-amber-700">Needs an instructor</span>;
   if (item.coverage) {
     const label = item.coverage.urgent ? "can't make it" : "asked for cover";
@@ -428,11 +488,88 @@ function teacherLine(item: ClassItem) {
       </span>
     );
   }
+  const extras = item.coTeachers.map((c) => c.name);
+  if (item.teaching) {
+    return (
+      <span className="font-semibold text-emerald-700">
+        {extras.length ? `You're leading, with ${joinNames(extras)}` : "You're teaching"}
+      </span>
+    );
+  }
+  if (item.coTeaching) {
+    const others = item.coTeachers.filter((c) => c.id !== viewerId).map((c) => c.name);
+    return (
+      <span className="font-semibold text-emerald-700">
+        You&rsquo;re teaching with {joinNames([item.teacher.name, ...others])}
+      </span>
+    );
+  }
   return (
-    <span className={item.teaching ? "font-semibold text-emerald-700" : "text-ink-700"}>
-      {item.teaching ? "You're teaching" : `Taught by ${item.teacher.name}`}
+    <span className="text-ink-700">
+      Taught by {joinNames([item.teacher.name, ...extras])}
     </span>
   );
+}
+
+/** Lists the extra instructors with a remove button each, plus a picker to add one. */
+function ExtraInstructors({
+  item,
+  instructors,
+  busy,
+  onAdd,
+  onRemove,
+}: {
+  item: ClassItem;
+  instructors: Instructor[];
+  busy: boolean;
+  onAdd: (id: string) => void;
+  onRemove: (person: { id: string; name: string }) => void;
+}) {
+  const onClass = new Set([item.teacher?.id, ...item.coTeachers.map((c) => c.id)]);
+  const free = instructors.filter((p) => !onClass.has(p.id));
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="w-12 shrink-0 text-ink-500">Also</span>
+      {item.coTeachers.map((person) => (
+        <span key={person.id} className="inline-flex items-center gap-1 rounded-full bg-navy-50 py-1 pl-3 pr-1 text-navy-800">
+          {person.name}
+          <button
+            type="button"
+            className="rounded-full px-1.5 text-base leading-none text-navy-800 hover:bg-navy-100"
+            aria-label={`Take ${person.name} off this class`}
+            disabled={busy}
+            onClick={() => onRemove(person)}
+          >
+            ×
+          </button>
+        </span>
+      ))}
+      {free.length > 0 ? (
+        <select
+          className="select w-auto py-1.5"
+          value=""
+          disabled={busy}
+          aria-label="Add another instructor"
+          onChange={(event) => {
+            if (event.target.value) onAdd(event.target.value);
+          }}
+        >
+          <option value="">+ Add instructor</option>
+          {free.map((person) => (
+            <option key={person.id} value={person.id}>
+              {person.name}
+            </option>
+          ))}
+        </select>
+      ) : null}
+    </div>
+  );
+}
+
+function joinNames(names: string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 function assistLine(item: ClassItem, viewerId?: string): string {

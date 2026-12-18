@@ -17,6 +17,7 @@ type AdminClass = {
   cancelled: boolean;
   source: string;
   teacher: { id: string; name: string } | null;
+  coTeachers: Array<{ id: string; name: string }>;
   assistants: Array<{ id: string; name: string }>;
   assistSpotsLeft: number;
   assistantCapacity: number;
@@ -125,6 +126,24 @@ export default function AdminClassesPage() {
     );
   }
 
+  function addInstructor(item: AdminClass, teacherId: string) {
+    if (!teacherId) return;
+    const name = instructors.find((i) => i.id === teacherId)?.name ?? "them";
+    return run(
+      item,
+      () => api(`/api/classes/${item._id}/teach`, { method: "POST", json: { teacherId, as: "extra" } }),
+      `${name} is teaching ${item.name} too.`,
+    );
+  }
+
+  function removeInstructor(item: AdminClass, person: { id: string; name: string }) {
+    return run(
+      item,
+      () => api(`/api/classes/${item._id}/teach?userId=${encodeURIComponent(person.id)}`, { method: "DELETE" }),
+      `${person.name} is off ${item.name}.`,
+    );
+  }
+
   function addAssistant(item: AdminClass, userId: string) {
     if (!userId) return;
     const name = masters.find((m) => m._id === userId)?.name ?? "them";
@@ -190,8 +209,8 @@ export default function AdminClassesPage() {
       <header>
         <h2 className="text-lg font-bold">Classes</h2>
         <p className="text-sm text-ink-500">
-          Assign who teaches each class, add one-off classes, set Masters spots, or cancel one. Cancelled classes stay in the history.
-          Instructor hours come from these classes.
+          Assign who teaches each class (a class can have more than one instructor), add one-off classes, set Masters spots, or
+          cancel one. Cancelled classes stay in the history. Every instructor on a class gets its hours.
         </p>
       </header>
 
@@ -307,6 +326,47 @@ export default function AdminClassesPage() {
                     {item.cancelled ? "Restore" : "Cancel"}
                   </button>
                 </div>
+                {item.teacher && !item.cancelled ? (
+                  <div className="mt-2 space-y-2">
+                    {item.coTeachers.length > 0 ? (
+                      <div className="flex flex-wrap gap-2">
+                        {item.coTeachers.map((person) => (
+                          <span
+                            key={person.id}
+                            className="inline-flex items-center gap-1 rounded-full bg-brand-50 py-1 pl-3 pr-1 text-sm text-brand-800"
+                          >
+                            {person.name}
+                            <button
+                              type="button"
+                              aria-label={`Take ${person.name} off as an instructor`}
+                              className="grid h-6 w-6 place-items-center rounded-full hover:bg-brand-100"
+                              disabled={busyId === item._id}
+                              onClick={() => removeInstructor(item, person)}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    <select
+                      className="select w-full"
+                      aria-label={`Add another instructor to ${item.name}`}
+                      value=""
+                      disabled={busyId === item._id}
+                      onChange={(event) => addInstructor(item, event.target.value)}
+                    >
+                      <option value="">+ Another instructor</option>
+                      {instructors
+                        .filter((p) => p.id !== item.teacher?.id && !item.coTeachers.some((c) => c.id === p.id))
+                        .map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+                ) : null}
                 {masters.length > 0 && !item.cancelled ? (
                   <div className="mt-3 space-y-2">
                     {item.assistants.length > 0 ? (

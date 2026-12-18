@@ -4,6 +4,8 @@
  * the same data.
  */
 
+import { attendanceFor, instructorIds } from "./instructors";
+
 export const REPORT_KINDS = ["hours", "classes", "masters", "coverage"] as const;
 export type ReportKind = (typeof REPORT_KINDS)[number];
 
@@ -40,12 +42,15 @@ export type ReportClass = {
   endsAt: Date;
   cancelled: boolean;
   teacherId: string | null;
+  /** Extra instructors; each gets the class hours too. */
+  coTeacherIds?: string[];
   assistantIds: string[];
   /** What an admin recorded after the class. */
   attendance?: {
     teacher: string | null;
     actualMinutes: number | null;
     assistants: Array<{ userId: string; status: string }>;
+    coTeachers?: Array<{ userId: string; status: string }>;
   } | null;
 };
 
@@ -96,23 +101,26 @@ export function buildHoursReport(
   const empty = (): Acc => ({ taught: 0, taughtHours: 0, confirmedHours: 0, awaiting: 0, scheduled: 0, scheduledHours: 0 });
   const byTeacher = new Map<string, Acc>();
   for (const c of classes) {
-    if (c.cancelled || !c.teacherId) continue;
-    const acc = byTeacher.get(c.teacherId) ?? empty();
-    if (c.endsAt.getTime() <= now.getTime()) {
-      acc.taught += 1;
-      acc.taughtHours += hoursOf(c);
-      const recorded = c.attendance?.teacher;
-      if (recorded === "attended") {
-        const actual = c.attendance?.actualMinutes;
-        acc.confirmedHours += actual !== null && actual !== undefined ? actual / 60 : hoursOf(c);
-      } else if (!recorded) {
-        acc.awaiting += 1;
+    if (c.cancelled) continue;
+    for (const teacherId of instructorIds(c)) {
+      const acc = byTeacher.get(teacherId) ?? empty();
+      if (c.endsAt.getTime() <= now.getTime()) {
+        acc.taught += 1;
+        acc.taughtHours += hoursOf(c);
+        const check = attendanceFor(c, teacherId);
+        const recorded = check?.teacher;
+        if (recorded === "attended") {
+          const actual = check?.actualMinutes;
+          acc.confirmedHours += actual !== null && actual !== undefined ? actual / 60 : hoursOf(c);
+        } else if (!recorded) {
+          acc.awaiting += 1;
+        }
+      } else {
+        acc.scheduled += 1;
+        acc.scheduledHours += hoursOf(c);
       }
-    } else {
-      acc.scheduled += 1;
-      acc.scheduledHours += hoursOf(c);
+      byTeacher.set(teacherId, acc);
     }
-    byTeacher.set(c.teacherId, acc);
   }
 
   const entries = [...byTeacher.entries()]

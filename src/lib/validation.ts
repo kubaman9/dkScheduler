@@ -34,6 +34,11 @@ export const bootstrapAdminSchema = accountSchema.extend({
 /** POST /api/classes/:id/teach — staff claim a class; admins may name who teaches. */
 export const teachSchema = z.object({
   teacherId: z.string().min(1).optional(),
+  /**
+   * "lead" replaces the lead instructor (the default); "extra" adds the person
+   * alongside whoever already teaches it.
+   */
+  as: z.enum(["lead", "extra"]).optional(),
 });
 
 /** POST /api/classes/:id/assist — Masters Club members assist; admins may name who. */
@@ -58,6 +63,12 @@ export const attendanceSchema = z.object({
   assistants: z
     .array(z.object({ userId: z.string().min(1), status: attendanceStatus }))
     .max(20)
+    .optional()
+    .default([]),
+  /** The same check for each extra instructor. */
+  coTeachers: z
+    .array(z.object({ userId: z.string().min(1), status: attendanceStatus }))
+    .max(10)
     .optional()
     .default([]),
   note: z.string().trim().max(500).optional().default(""),
